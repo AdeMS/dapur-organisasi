@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AdeMS\Dapur\Organisasi;
+
+use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
+use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
+
+/**
+ * Organisasi (perusahaan) sebagai modul Dapur. Cantumkan SESUDAH ConfigProvider dashboard pada 'modul' di
+ * config/website.php (atau config/modul.local.php di inti):
+ *
+ *     'modul' => [
+ *         AdeMS\Dapur\Dashboard\ConfigProvider::class,
+ *         AdeMS\Dapur\Organisasi\ConfigProvider::class,
+ *     ],
+ *
+ * Halaman Organisasi didaftarkan ke dashboard lewat 'dashboard' => ['halaman' => ...], jadi wajib login. Modul lain
+ * mendaftarkan izin dan perannya di 'organisasi' => ['izin' => ..., 'peran' => ...] (lihat DaftarIzin).
+ */
+final class ConfigProvider
+{
+    /** @return array<string, mixed> */
+    public function __invoke(): array
+    {
+        $menu = ['label' => 'Organisasi', 'ikon' => 'buildings', 'kelompok' => 'Pengaturan', 'urutan' => 105];
+
+        return [
+            'organisasi'   => ['izin' => [], 'peran' => []],
+            'dashboard'    => [
+                'halaman' => [
+                    ['rute' => 'organisasi.detail', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}', 'handler' => OrganisasiDetailHandler::class, 'metode' => ['GET', 'POST']],
+                    ['rute' => 'organisasi.daftar', 'jalur' => PabrikLayanan::JALUR, 'handler' => OrganisasiHandler::class, 'metode' => ['GET', 'POST'], 'menu' => $menu],
+                ],
+            ],
+            'dapur'        => ['skema' => [OrganisasiSkema::class]],
+            'templates'    => ['paths' => ['organisasi' => [dirname(__DIR__) . '/templates']]],
+            'dependencies' => [
+                'factories' => array_fill_keys([
+                    NamaTabel::class,
+                    DaftarIzin::class,
+                    KelolaOrganisasi::class,
+                    Izin::class,
+                    OrganisasiAktif::class,
+                    OrganisasiHandler::class,
+                    OrganisasiDetailHandler::class,
+                ], PabrikLayanan::class),
+            ],
+        ];
+    }
+}
