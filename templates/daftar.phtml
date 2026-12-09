@@ -1,0 +1,118 @@
+<?php
+/**
+ * Halaman Organisasi: organisasi milik user (pilih organisasi aktif), dan untuk admin website: semua organisasi di
+ * website ini serta form membuat organisasi baru.
+ *
+ * @var list<array{organisasi: AdeMS\Dapur\Organisasi\Organisasi, peran: string}> $milik
+ * @var string|null $kodeAktif
+ * @var list<array{organisasi: AdeMS\Dapur\Organisasi\Organisasi, anggota: int}> $semua
+ * @var bool $adminWebsite
+ * @var string $alamat
+ * @var string $formNama
+ * @var string $formSingkat
+ * @var string $formInisial
+ * @var string $formEmail
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
+
+$this->headTitle('Organisasi');
+$csrf  = '<input type="hidden" name="' . $this->escapeHtmlAttr($this->fieldCsrf) . '" value="' . $this->escapeHtmlAttr($this->tokenCsrf) . '">';
+$aksi  = $this->escapeHtmlAttr($this->alamat);
+$tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtmlAttr($this->alamat . '/' . rawurlencode($o->kode));
+?>
+<div class="container py-4">
+    <div class="card mb-4">
+        <div class="card-body py-3">
+            <h1 class="h4 mb-0">Organisasi</h1>
+            <div class="small text-body-secondary">Perusahaan atau organisasi tempat Anda bekerja di website ini.</div>
+        </div>
+    </div>
+
+<?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
+
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><i class="bi bi-person-workspace me-2"></i>Organisasi Saya</div>
+<?php if ($this->milik === []) : ?>
+        <div class="card-body text-body-secondary">Anda belum menjadi anggota organisasi mana pun. Minta admin organisasi Anda menambahkan email Anda.</div>
+<?php else : ?>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->milik as $m) : $o = $m['organisasi']; $aktif = $o->kode === $this->kodeAktif; ?>
+            <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                <div class="flex-grow-1">
+                    <a class="fw-semibold link-body-emphasis text-decoration-none" href="<?= $tautan($o) ?>"><?= $this->escapeHtml($o->nama) ?></a>
+<?php if ($o->keteranganNama() !== '') : ?>
+                    <span class="text-body-secondary small">(<?= $this->escapeHtml($o->keteranganNama()) ?>)</span>
+<?php endif ?>
+                    <div class="small text-body-secondary"><?= $this->escapeHtml(KelolaOrganisasi::LABEL_PERAN[$m['peran']] ?? $m['peran']) ?></div>
+                </div>
+<?php if ($aktif) : ?>
+                <span class="badge text-bg-success"><i class="bi bi-check2 me-1"></i>Sedang dipakai</span>
+<?php else : ?>
+                <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
+                    <input type="hidden" name="aksi" value="pilih">
+                    <input type="hidden" name="kode" value="<?= $this->escapeHtmlAttr($o->kode) ?>">
+                    <input type="hidden" name="kembali" value="<?= $aksi ?>">
+                    <button class="btn btn-sm btn-outline-success">Pakai</button>
+                </form>
+<?php endif ?>
+            </li>
+<?php endforeach ?>
+        </ul>
+<?php endif ?>
+    </div>
+
+<?php if ($this->adminWebsite) : ?>
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><i class="bi bi-buildings me-2"></i>Semua Organisasi di Website Ini (<?= count($this->semua) ?>)</div>
+<?php if ($this->semua === []) : ?>
+        <div class="card-body text-body-secondary">Belum ada organisasi.</div>
+<?php else : ?>
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead><tr><th>Nama</th><th class="text-end">Anggota</th><th>Status</th></tr></thead>
+                <tbody>
+<?php foreach ($this->semua as $s) : $o = $s['organisasi']; ?>
+                    <tr>
+                        <td><a class="link-body-emphasis" href="<?= $tautan($o) ?>"><?= $this->escapeHtml($o->nama) ?></a><?= $o->keteranganNama() !== '' ? ' <span class="text-body-secondary small">(' . $this->escapeHtml($o->keteranganNama()) . ')</span>' : '' ?></td>
+                        <td class="text-end"><?= $s['anggota'] ?></td>
+                        <td><?= $o->aktif ? '<span class="badge text-bg-success">Aktif</span>' : '<span class="badge text-bg-secondary">Nonaktif</span>' ?></td>
+                    </tr>
+<?php endforeach ?>
+                </tbody>
+            </table>
+        </div>
+<?php endif ?>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><i class="bi bi-plus-circle me-2"></i>Buat Organisasi</div>
+        <div class="card-body">
+            <form method="post" action="<?= $aksi ?>" class="row g-3" autocomplete="off"><?= $csrf ?>
+                <input type="hidden" name="aksi" value="buat">
+                <div class="col-md-6">
+                    <label class="form-label" for="orgNama">Nama</label>
+                    <input class="form-control" id="orgNama" name="nama" maxlength="<?= KelolaOrganisasi::PANJANG_NAMA_MAKS ?>" required value="<?= $this->escapeHtmlAttr($this->formNama) ?>" placeholder="PT Contoh Jaringan Nusantara">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="orgSingkat">Nama singkat</label>
+                    <input class="form-control" id="orgSingkat" name="nama_singkat" maxlength="<?= KelolaOrganisasi::PANJANG_SINGKAT_MAKS ?>" value="<?= $this->escapeHtmlAttr($this->formSingkat) ?>" placeholder="Boleh kosong">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label" for="orgInisial">Inisial</label>
+                    <input class="form-control" id="orgInisial" name="inisial" maxlength="<?= KelolaOrganisasi::PANJANG_INISIAL_MAKS ?>" pattern="[\p{L}\p{N}.&amp;\-]+" title="Huruf, angka, titik, tanda hubung, atau &amp;, tanpa spasi" value="<?= $this->escapeHtmlAttr($this->formInisial ?? '') ?>" placeholder="Boleh kosong">
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label" for="orgAdmin">Email admin pertama</label>
+                    <input class="form-control" id="orgAdmin" type="email" name="email_admin" value="<?= $this->escapeHtmlAttr($this->formEmail) ?>" placeholder="Kosongkan bila Anda sendiri">
+                    <div class="form-text">Akun ini harus sudah punya akses ke website ini (halaman User).</div>
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <button class="btn btn-success fw-semibold w-100"><i class="bi bi-plus-lg me-1"></i>Buat</button>
+                </div>
+            </form>
+        </div>
+    </div>
+<?php endif ?>
+</div>
