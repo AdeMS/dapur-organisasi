@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+namespace AdeMS\Dapur\Organisasi;
+
+use AdeMS\Dapur\Dashboard\Pengaturan as PengaturanDashboard;
+use AdeMS\Dapur\Database\PabrikPemasang;
+use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
+use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
+use AdeMS\Dapur\User\DaftarUser;
+use AdeMS\Dapur\User\Konteks;
+use AdeMS\Dapur\User\PabrikLayanan as PabrikUser;
+use AdeMS\Dapur\User\Pengaturan as PengaturanUser;
+use AdeMS\Dapur\User\PenyajiHalaman;
+use AdeMS\Dapur\User\RiwayatAkun;
+use AdeMS\Dapur\User\SuratUser;
+use AdeMS\Dapur\User\TokenUser;
+use Laminas\Db\Adapter\Adapter;
+use Psr\Container\ContainerInterface;
+
+/** Pabrik semua layanan dapur-organisasi. */
+final class PabrikLayanan
+{
+    /** Akhiran alamat halaman organisasi di bawah alamat dasar dashboard. */
+    public const JALUR = '/organisasi';
+
+    public function __invoke(ContainerInterface $c, string $nama): object
+    {
+        return match ($nama) {
+            NamaTabel::class        => new NamaTabel(PabrikPemasang::awalan($c->get('config'))),
+            DaftarIzin::class       => new DaftarIzin((array) ($c->get('config')['organisasi'] ?? [])),
+            KelolaOrganisasi::class => new KelolaOrganisasi($c->get(Adapter::class), $c->get(NamaTabel::class), $c->get(DaftarIzin::class)),
+            Izin::class             => new Izin($c->get(KelolaOrganisasi::class)),
+            OrganisasiAktif::class  => new OrganisasiAktif($c->get(KelolaOrganisasi::class)),
+            OrganisasiHandler::class => new OrganisasiHandler(...self::dasar($c)),
+            OrganisasiDetailHandler::class => new OrganisasiDetailHandler(
+                ...self::dasar($c),
+                ...[
+                    $c->has(RiwayatAkun::class) ? $c->get(RiwayatAkun::class) : null,
+                    $c->has(TokenUser::class) ? $c->get(TokenUser::class) : null,
+                    $c->has(SuratUser::class) ? $c->get(SuratUser::class) : null,
+                    $c->get(PengaturanUser::class)->domainEmail,
+                    PabrikUser::namaWebsite($c),
+                    $c->get(PengaturanDashboard::class)->pintu(Konteks::lingkup())->alamatAturSandi(),
+                ],
+            ),
+        };
+    }
+
+    /** @return list<mixed> argumen bersama handler organisasi */
+    private static function dasar(ContainerInterface $c): array
+    {
+        return [
+            $c->get(KelolaOrganisasi::class),
+            $c->get(Izin::class),
+            $c->get(OrganisasiAktif::class),
+            $c->get(PenyajiHalaman::class),
+            Konteks::lingkup(),
+            $c->get(PengaturanDashboard::class)->rute(self::JALUR),
+            $c->get(PengaturanUser::class)->zonaWaktu,
+            $c->get(DaftarUser::class),
+        ];
+    }
+}
