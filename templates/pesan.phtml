@@ -1,0 +1,17 @@
+<?php
+/**
+ * Pesan sesudah menyimpan (hilang sendiri setelah 10 detik) dan pesan galat (tetap tampil sampai ditutup).
+ *
+ * @var string|null $pesan
+ * @var string|null $galat
+ */
+?>
+<?php if ($this->pesan ?? null) : ?>
+    <div class="alert alert-success alert-dismissible fade show organisasi-pesan-sementara" role="status"><?= $this->escapeHtml($this->pesan) ?><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button></div>
+<script>
+setTimeout(() => document.querySelectorAll('.organisasi-pesan-sementara').forEach((el) => window.bootstrap ? bootstrap.Alert.getOrCreateInstance(el).close() : el.remove()), 10000);
+</script>
+<?php endif ?>
+<?php if ($this->galat ?? null) : ?>
+    <div class="alert alert-danger alert-dismissible fade show" role="alert"><?= $this->escapeHtml($this->galat) ?><button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Tutup"></button></div>
+<?php endif ?>
