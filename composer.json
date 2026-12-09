@@ -1,0 +1,58 @@
+{
+    "name": "adems/dapur-organisasi",
+    "description": "Modul organisasi untuk Dapur AdeMS: perusahaan, anggota, perusahaan aktif, serta izin dan peran per modul",
+    "type": "library",
+    "license": "BSD-3-Clause",
+    "keywords": [
+        "dapur",
+        "adems",
+        "laminas",
+        "mezzio",
+        "organisasi",
+        "perusahaan",
+        "rbac"
+    ],
+    "homepage": "https://www.adems.id",
+    "authors": [
+        {
+            "name": "Ade M Saragih",
+            "homepage": "https://www.adems.id"
+        }
+    ],
+    "funding": [
+        {
+            "type": "ko-fi",
+            "url": "https://ko-fi.com/tempatadems"
+        },
+        {
+            "type": "paypal",
+            "url": "https://paypal.me/AdeMSaragih"
+        }
+    ],
+    "require": {
+        "php": "~8.2.0 || ~8.3.0 || ~8.4.0 || ~8.5.0",
+        "adems/dapur-dashboard": "^2.16",
+        "adems/dapur-database": "^1.3",
+        "adems/dapur-user": "^2.12",
+        "laminas/laminas-db": "^2.22",
+        "laminas/laminas-diactoros": "^3.0",
+        "psr/container": "^1.1 || ^2.0",
+        "psr/http-server-handler": "^1.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "AdeMS\\Dapur\\Organisasi\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "AdeMS\\Dapur\\Organisasi\\Test\\": "test/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}
