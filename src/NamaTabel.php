@@ -16,6 +16,7 @@ final class NamaTabel
     public readonly string $user;
     public readonly string $userAkses;
     public readonly string $userEmail;
+    public readonly string $userPengaturan;
 
     public function __construct(public readonly string $awalan = '')
     {
@@ -27,5 +28,6 @@ final class NamaTabel
         $this->user       = $awalan . 'user';
         $this->userAkses  = $awalan . 'user_akses';
         $this->userEmail  = $awalan . 'user_email';
+        $this->userPengaturan = $awalan . 'user_pengaturan';
     }
 }
