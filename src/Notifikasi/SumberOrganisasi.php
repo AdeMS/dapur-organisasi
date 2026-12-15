@@ -95,12 +95,12 @@ final class SumberOrganisasi implements SumberNotifikasi
             $kini = $this->kelola->hariIni();
             foreach ($this->kelola->akanBerakhir($user->id, $this->lingkup, self::HARI_PENGINGAT) as $b) {
                 $siapa  = $b['saya'] ? 'Anda' : $b['user'];
-                $apa    = $b['jenis'] === 'peran' ? 'Peran ' . $izin->labelPeran((string) $b['peran']) . ' untuk ' . $siapa : 'Keanggotaan ' . $siapa;
+                $apa    = $b['jenis'] === 'peran' ? 'Peran ' . $this->kelola->daftarIzin($b['organisasi_id'])->labelPeran((string) $b['peran']) . ' untuk ' . $siapa : 'Keanggotaan ' . $siapa;
                 $sidik  = substr(sha1(implode('|', [$b['jenis'], $b['organisasi_kode'], $b['user_id'], (string) $b['peran'], $b['berakhir']])), 0, 24);
                 $hasil[] = new Notifikasi(
                     kunci: 'berakhir:' . $sidik,
                     judul: "{$apa} di {$b['organisasi']} berakhir " . Tampil::jarak($b['berakhir'], $kini),
-                    keterangan: 'Berlaku sampai ' . Tampil::tanggal($b['berakhir']) . ($b['saya'] ? '. Hubungi admin organisasi bila perlu diperpanjang.' : '. Perpanjang dari daftar anggota bila masih diperlukan.'),
+                    keterangan: 'Berlaku sampai ' . Tampil::tanggal($b['berakhir']) . ($b['saya'] ? '. Hubungi Admin Organisasi bila perlu diperpanjang.' : '. Perpanjang dari daftar anggota bila masih diperlukan.'),
                     waktu: $b['berakhir'],
                     waktuTeks: Tampil::tanggal($b['berakhir']),
                     tautan: $this->alamat . '/' . rawurlencode($b['organisasi_kode']),
