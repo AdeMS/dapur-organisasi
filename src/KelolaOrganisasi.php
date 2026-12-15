@@ -57,6 +57,7 @@ final class KelolaOrganisasi
     public const TOLAK         = 'tolak_undangan';
     public const BATAL_UNDANGAN = 'batal_undangan';
     public const UNDANGAN_LEWAT = 'undangan_lewat';
+    public const GABUNG_AKUN   = 'gabung_akun';
 
     public const LABEL_PERISTIWA = [
         self::BUAT        => 'Organisasi dibuat',
@@ -76,6 +77,7 @@ final class KelolaOrganisasi
         self::TOLAK       => 'Undangan ditolak',
         self::BATAL_UNDANGAN => 'Undangan dibatalkan',
         self::UNDANGAN_LEWAT => 'Undangan kedaluwarsa',
+        self::GABUNG_AKUN => 'Akun digabungkan',
     ];
 
     // Keadaan keanggotaan.
