@@ -1,37 +1,44 @@
 <?php
 /**
- * Detail organisasi: data organisasi, anggota (peran dasar dan peran modul), tambah anggota, dan riwayat.
+ * Detail organisasi: data organisasi, anggota (peran dasar, peran modul, masa berlaku, status), undangan yang menunggu,
+ * form mengundang anggota, dan riwayat.
  *
  * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
  * @var list<array<string, mixed>> $anggota
+ * @var list<array<string, mixed>> $undangan    undangan yang menunggu atau kedaluwarsa (hanya untuk pengelola)
  * @var list<array<string, mixed>> $riwayat
  * @var bool $bolehKelola         admin organisasi atau admin website
  * @var bool $adminWebsite
  * @var array<string, array<string, array{label: string, modul: string, izin: list<string>, keterangan: string}>> $peranModul modul => peran
  * @var array<string, string> $labelPeran
- * @var bool $bisaUndang          email belum terdaftar bisa dibuatkan akun dan diundang
+ * @var bool $bisaUndang          email yang belum terdaftar bisa dibuatkan akun dan dikirimi tautan membuat kata sandi
+ * @var bool $emailAktif          undangan untuk akun yang sudah ada juga dikirim lewat email
+ * @var bool $lengkap             tabel sudah diperbarui untuk undangan, masa berlaku, dan penangguhan
+ * @var string $pesanPasang
+ * @var string $hariIni           'Y-m-d' menurut zona waktu website
+ * @var int $hariUndangan
  * @var string $alamat
  * @var string $alamatDetail
+ * @var string $alamatAkses
  * @var string|null $kodeAktif
  * @var string $formEmail
  * @var string $formNama
  * @var string $formPeran
+ * @var list<string> $formModul
+ * @var string $formBerakhir
  * @var string $tokenCsrf
  * @var string $fieldCsrf
  */
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
+use AdeMS\Dapur\Organisasi\KelolaUndangan;
 
 $o = $this->organisasi;
 $this->headTitle($o->nama);
 $csrf    = '<input type="hidden" name="' . $this->escapeHtmlAttr($this->fieldCsrf) . '" value="' . $this->escapeHtmlAttr($this->tokenCsrf) . '">';
 $aksi    = $this->escapeHtmlAttr($this->alamatDetail);
 $kelola  = $this->bolehKelola;
-$labelModul = [];
-foreach ($this->peranModul as $daftar) {
-    foreach ($daftar as $nama => $p) {
-        $labelModul[$nama] = ($p['modul'] !== '' ? $p['modul'] . ': ' : '') . $p['label'];
-    }
-}
+$lengkap = $this->lengkap;
+$adaModul = $this->peranModul !== [];
 // Jam mengikuti format jam akun bila inti Dapur sudah punya tanggal()->jam() (2.14).
 $jam = function (string $w): string {
     try {
@@ -44,7 +51,33 @@ $jam = function (string $w): string {
 
     return $w;
 };
+$berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['berlaku']));
 ?>
+<style>
+    .org-anggota td.org-a-nama { min-width: 11rem; }
+    .org-anggota td.org-a-peran select { min-width: 7rem; }
+    /* Layar sempit: tiap anggota dan tiap catatan riwayat menjadi satu blok, bukan baris tabel yang harus digeser. */
+    @media (max-width: 767.98px) {
+        .org-blok, .org-blok tbody { display: block; }
+        .org-blok thead { display: none; }
+        .org-blok tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .5rem; row-gap: .35rem; padding: .75rem 1rem; border-bottom: var(--bs-border-width) solid var(--bs-border-color); }
+        .org-blok tbody tr:last-child { border-bottom: 0; }
+        .org-blok tbody td { display: block; padding: 0; border: 0; background: none; box-shadow: none; min-width: 0; }
+        .org-blok tbody tr.table-secondary { background: var(--bs-secondary-bg); }
+        .org-blok td[data-label]::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--bs-secondary-color); }
+        .org-anggota td.org-a-nama { grid-column: 1; grid-row: 1; }
+        .org-anggota td.org-a-aksi { grid-column: 2; grid-row: 1; }
+        .org-anggota td.org-a-peran, .org-anggota td.org-a-modul, .org-anggota td.org-a-masa { grid-column: 1 / -1; }
+        .org-anggota td.org-a-peran select { max-width: 12rem; }
+        .org-anggota td.org-a-masa div { display: inline; margin-left: .35rem; }
+        .org-riwayat td.org-r-peristiwa { grid-column: 1; grid-row: 1; font-weight: 600; }
+        .org-riwayat td.org-r-waktu { grid-column: 2; grid-row: 1; color: var(--bs-secondary-color); }
+        .org-riwayat td.org-r-oleh, .org-riwayat td.org-r-untuk, .org-riwayat td.org-r-ket { grid-column: 1 / -1; }
+        .org-riwayat td.org-r-oleh::before { content: 'Oleh: '; color: var(--bs-secondary-color); }
+        .org-riwayat td.org-r-untuk::before { content: 'Untuk: '; color: var(--bs-secondary-color); }
+        .org-riwayat td.org-r-kosong { display: none; }
+    }
+</style>
 <div class="container py-4">
     <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $this->escapeHtmlAttr($this->alamat) ?>"><i class="bi bi-arrow-left me-1"></i>Organisasi</a></nav>
     <div class="card mb-4">
@@ -52,12 +85,13 @@ $jam = function (string $w): string {
             <div class="flex-grow-1">
                 <h1 class="h4 mb-0"><?= $this->escapeHtml($o->nama) ?></h1>
                 <div class="small text-body-secondary">
-                    <?= $o->keteranganNama() !== '' ? $this->escapeHtml($o->keteranganNama()) . ' · ' : '' ?><?= count($this->anggota) ?> anggota
+                    <?= $o->keteranganNama() !== '' ? $this->escapeHtml($o->keteranganNama()) . ' · ' : '' ?><?= $berlaku ?> anggota
                     <?= $o->kode === $this->kodeAktif ? ' · <span class="text-success-emphasis"><i class="bi bi-check2"></i> sedang dipakai</span>' : '' ?>
                 </div>
             </div>
             <?= $o->aktif ? '' : '<span class="badge text-bg-secondary">Nonaktif</span>' ?>
 <?php if ($kelola) : ?>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatAkses) ?>"><i class="bi bi-shield-check me-1"></i>Siapa boleh apa</a>
             <button class="btn btn-sm btn-outline-success" type="button" data-bs-toggle="collapse" data-bs-target="#orgUbah" aria-expanded="false"><i class="bi bi-pencil me-1"></i>Ubah</button>
 <?php endif ?>
 <?php if ($this->adminWebsite) : ?>
@@ -91,20 +125,29 @@ $jam = function (string $w): string {
     </div>
 
 <?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
+<?php if ($kelola && ! $lengkap) : ?>
+    <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?= $this->escapeHtml($this->pesanPasang) ?></div>
+<?php endif ?>
 
     <div class="card mb-4">
         <div class="card-header fw-semibold"><i class="bi bi-people me-2"></i>Anggota</div>
         <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead><tr><th>Nama</th><th>Peran</th><th>Peran modul</th><?= $kelola ? '<th class="text-end"><span class="visually-hidden">Tindakan</span></th>' : '' ?></tr></thead>
+            <table class="table align-middle mb-0 org-blok org-anggota">
+                <thead><tr><th>Nama</th><th>Peran</th><th>Peran modul</th><?= $kelola && $lengkap ? '<th class="text-nowrap">Masa berlaku</th>' : '' ?><?= $kelola ? '<th class="text-end"><span class="visually-hidden">Tindakan</span></th>' : '' ?></tr></thead>
                 <tbody>
-<?php foreach ($this->anggota as $a) : $kodeUser = (string) $a['kode']; $idModal = 'peranModul-' . $kodeUser; ?>
-                    <tr>
-                        <td>
-                            <div class="fw-semibold"><?= $this->escapeHtml($a['nama']) ?><?= $a['diriSendiri'] ? ' <span class="badge text-bg-secondary">Anda</span>' : '' ?><?= $a['akun_aktif'] ? '' : ' <span class="badge text-bg-warning">Akun nonaktif</span>' ?></div>
+<?php foreach ($this->anggota as $a) : $kodeUser = (string) $a['kode']; $admin = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN; ?>
+                    <tr<?= $a['berlaku'] ? '' : ' class="table-secondary"' ?>>
+                        <td class="org-a-nama">
+                            <div class="fw-semibold">
+                                <?= $this->escapeHtml($a['nama']) ?>
+                                <?= $a['diriSendiri'] ? ' <span class="badge text-bg-secondary">Anda</span>' : '' ?>
+                                <?= $a['akun_aktif'] ? '' : ' <span class="badge text-bg-warning">Akun nonaktif</span>' ?>
+                                <?= $a['status'] === KelolaOrganisasi::STATUS_TANGGUH ? ' <span class="badge text-bg-warning"><i class="bi bi-pause-circle me-1"></i>Ditangguhkan</span>' : '' ?>
+                                <?= $a['status'] === KelolaOrganisasi::STATUS_BERAKHIR ? ' <span class="badge text-bg-danger"><i class="bi bi-hourglass-bottom me-1"></i>Berakhir</span>' : '' ?>
+                            </div>
                             <div class="small text-body-secondary text-break"><?= $this->escapeHtml($a['email']) ?></div>
                         </td>
-                        <td>
+                        <td class="org-a-peran" data-label="Peran">
 <?php if ($kelola && $kodeUser !== '') : ?>
                             <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
                                 <input type="hidden" name="aksi" value="peran"><input type="hidden" name="user" value="<?= $this->escapeHtmlAttr($kodeUser) ?>">
@@ -118,25 +161,49 @@ $jam = function (string $w): string {
                             <?= $this->escapeHtml($this->labelPeran[$a['peran']] ?? $a['peran']) ?>
 <?php endif ?>
                         </td>
-                        <td>
-<?php if ($a['peran'] === KelolaOrganisasi::PERAN_ADMIN) : ?>
+                        <td class="org-a-modul" data-label="Peran modul">
+<?php if ($admin) : ?>
                             <span class="small text-body-secondary">Semua izin</span>
-<?php elseif ($a['peran_modul'] === []) : ?>
+<?php elseif ($a['labelModul'] === []) : ?>
                             <span class="small text-body-secondary">–</span>
 <?php else : ?>
-<?php foreach ($a['peran_modul'] as $p) : ?>
-                            <span class="badge text-bg-light border"><?= $this->escapeHtml($labelModul[$p] ?? $p) ?></span>
+<?php foreach ($a['labelModul'] as $p) : ?>
+                            <span class="badge border <?= $p['berlaku'] ? 'text-bg-light' : 'text-body-secondary text-decoration-line-through' ?>"<?= $p['berlaku'] ? '' : ' title="Sudah berakhir"' ?>><?= $this->escapeHtml($p['label']) ?><?= $p['berakhir'] !== null ? ' <span class="fw-normal">· s.d. ' . $this->escapeHtml($p['berakhir']) . '</span>' : '' ?></span>
 <?php endforeach ?>
 <?php endif ?>
                         </td>
+<?php if ($kelola && $lengkap) : ?>
+                        <td class="small text-nowrap org-a-masa" data-label="Masa berlaku">
+<?php if ($a['berakhir'] === null) : ?>
+                            <span class="text-body-secondary">Tanpa batas</span>
+<?php else : ?>
+                            <span class="<?= $a['status'] === KelolaOrganisasi::STATUS_BERAKHIR ? 'text-danger-emphasis fw-semibold' : '' ?>">s.d. <?= $this->escapeHtml($a['berakhirTampil']) ?></span>
+                            <div class="text-body-secondary"><?= $this->escapeHtml((string) $a['berakhirJarak']) ?></div>
+<?php endif ?>
+                        </td>
+<?php endif ?>
 <?php if ($kelola) : ?>
-                        <td class="text-end text-nowrap">
+                        <td class="text-end text-nowrap org-a-aksi">
 <?php if ($kodeUser !== '') : ?>
                             <div class="dropdown">
-                                <button class="btn btn-sm btn-link link-secondary" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Tindakan untuk <?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-three-dots-vertical"></i></button>
+                                <button class="btn btn-sm btn-link link-secondary" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Tindakan untuk <?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-three-dots-vertical"></i></button>
                                 <ul class="dropdown-menu dropdown-menu-end">
-<?php if ($a['peran'] !== KelolaOrganisasi::PERAN_ADMIN && $this->peranModul !== []) : ?>
-                                    <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#<?= $this->escapeHtmlAttr($idModal) ?>"><i class="bi bi-ui-checks me-2"></i>Atur peran modul…</button></li>
+<?php if (! $admin && $adaModul) : ?>
+                                    <li><button class="dropdown-item" type="button" data-org-peran="<?= $this->escapeHtmlAttr((string) json_encode(array_map(static fn (array $r): ?string => $r['berakhir'], $a['peran_rinci']))) ?>" data-org-user="<?= $this->escapeHtmlAttr($kodeUser) ?>" data-org-nama="<?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-ui-checks me-2"></i>Atur peran modul…</button></li>
+<?php endif ?>
+<?php if ($lengkap) : ?>
+                                    <li><button class="dropdown-item" type="button" data-org-masa="<?= $this->escapeHtmlAttr((string) $a['berakhir']) ?>" data-org-user="<?= $this->escapeHtmlAttr($kodeUser) ?>" data-org-nama="<?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-calendar-range me-2"></i>Atur masa berlaku…</button></li>
+<?php if ($a['ditangguhkan']) : ?>
+                                    <li>
+                                        <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
+                                            <input type="hidden" name="aksi" value="lanjutkan"><input type="hidden" name="user" value="<?= $this->escapeHtmlAttr($kodeUser) ?>">
+                                            <button class="dropdown-item"><i class="bi bi-play-circle me-2"></i>Aktifkan lagi</button>
+                                        </form>
+                                    </li>
+<?php else : ?>
+                                    <li><button class="dropdown-item" type="button" data-org-tangguh="1" data-org-user="<?= $this->escapeHtmlAttr($kodeUser) ?>" data-org-nama="<?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-pause-circle me-2"></i>Tangguhkan…</button></li>
+<?php endif ?>
+                                    <li><hr class="dropdown-divider"></li>
 <?php endif ?>
                                     <li>
                                         <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
@@ -157,66 +224,97 @@ $jam = function (string $w): string {
     </div>
 
 <?php if ($kelola) : ?>
-<?php foreach ($this->anggota as $a) : if ($a['peran'] === KelolaOrganisasi::PERAN_ADMIN || $a['kode'] === null || $this->peranModul === []) { continue; } $idModal = 'peranModul-' . $a['kode']; ?>
-    <div class="modal fade" id="<?= $this->escapeHtmlAttr($idModal) ?>" tabindex="-1" aria-labelledby="<?= $this->escapeHtmlAttr($idModal) ?>-judul" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-            <form method="post" action="<?= $aksi ?>" class="modal-content"><?= $csrf ?>
-                <input type="hidden" name="aksi" value="peran_modul"><input type="hidden" name="user" value="<?= $this->escapeHtmlAttr($a['kode']) ?>">
-                <div class="modal-header">
-                    <h2 class="modal-title h5" id="<?= $this->escapeHtmlAttr($idModal) ?>-judul">Peran Modul: <?= $this->escapeHtml($a['nama']) ?></h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
-                </div>
-                <div class="modal-body">
-<?php foreach ($this->peranModul as $modul => $daftar) : ?>
-                    <div class="fw-semibold small text-uppercase text-body-secondary mt-2 mb-1"><?= $this->escapeHtml($modul) ?></div>
-<?php foreach ($daftar as $nama => $p) : $id = 'p-' . $a['kode'] . '-' . preg_replace('/[^a-z0-9]/', '-', $nama); ?>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>"<?= in_array($nama, $a['peran_modul'], true) ? ' checked' : '' ?>>
-                        <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml($p['label']) ?>
-<?php if ($p['keterangan'] !== '') : ?>
-                            <span class="d-block small text-body-secondary"><?= $this->escapeHtml($p['keterangan']) ?></span>
-<?php endif ?>
-                        </label>
+<?php if ($this->undangan !== []) : ?>
+    <div class="card mb-4" id="orgUndangan">
+        <div class="card-header fw-semibold"><i class="bi bi-envelope-paper me-2"></i>Undangan (<?= count($this->undangan) ?>)</div>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->undangan as $u) : $tunggu = $u['status'] === KelolaUndangan::MENUNGGU; ?>
+            <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                <div style="flex: 1 1 16rem; min-width: 0">
+                    <div class="fw-semibold text-break"><?= $this->escapeHtml($u['nama']) ?> <span class="fw-normal text-body-secondary">· <?= $this->escapeHtml($u['email']) ?></span></div>
+                    <div class="small">
+                        sebagai <?= $this->escapeHtml(strtolower($u['labelPeran'])) ?><?= $u['labelModul'] !== [] ? ' · ' . $this->escapeHtml(implode(', ', $u['labelModul'])) : '' ?><?= $u['berakhirTampil'] !== null ? ' · berlaku sampai ' . $this->escapeHtml($u['berakhirTampil']) : '' ?>
                     </div>
-<?php endforeach ?>
-<?php endforeach ?>
+                    <div class="small text-body-secondary">
+                        Diundang<?= $u['pengundang'] !== null ? ' oleh ' . $this->escapeHtml($u['pengundang']) : '' ?> pada <?= $this->escapeHtml($jam($u['dibuatTampil'])) ?> ·
+                        <?= $tunggu ? 'bisa dijawab sampai ' . $this->escapeHtml($u['batasTampil']) : 'tidak dijawab sampai ' . $this->escapeHtml($u['batasTampil']) ?>
+                    </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
-                    <button class="btn btn-success fw-semibold">Simpan</button>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
+                    <span class="badge <?= $tunggu ? 'text-bg-info' : 'text-bg-secondary' ?>"><?= $this->escapeHtml($u['labelStatus']) ?></span>
+                    <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
+                        <input type="hidden" name="aksi" value="undangan_ulang"><input type="hidden" name="undangan" value="<?= $this->escapeHtmlAttr($u['kode']) ?>">
+                        <button class="btn btn-sm btn-outline-success" title="Kirim ulang undangan"><i class="bi bi-send"></i><span class="d-none d-sm-inline ms-1">Kirim ulang</span><span class="visually-hidden d-sm-none">Kirim ulang</span></button>
+                    </form>
+<?php if ($tunggu) : ?>
+                    <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
+                        <input type="hidden" name="aksi" value="undangan_batal"><input type="hidden" name="undangan" value="<?= $this->escapeHtmlAttr($u['kode']) ?>">
+                        <button class="btn btn-sm btn-outline-danger" title="Batalkan undangan" data-judul="Batalkan Undangan" data-tombol="Batalkan undangan" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Batalkan undangan untuk <b>' . $this->escapeHtml($u['email']) . '</b>? Ia tidak bisa lagi menerimanya.') ?>"><i class="bi bi-x-lg"></i><span class="d-none d-sm-inline ms-1">Batalkan</span><span class="visually-hidden d-sm-none">Batalkan</span></button>
+                    </form>
+<?php endif ?>
                 </div>
-            </form>
-        </div>
+            </li>
+<?php endforeach ?>
+        </ul>
     </div>
-<?php endforeach ?>
+<?php endif ?>
 
     <div class="card mb-4">
-        <div class="card-header fw-semibold"><i class="bi bi-person-plus me-2"></i>Tambah Anggota</div>
+        <div class="card-header fw-semibold"><i class="bi bi-person-plus me-2"></i>Undang Anggota</div>
         <div class="card-body">
-            <form method="post" action="<?= $aksi ?>" class="row g-3" autocomplete="off"><?= $csrf ?>
-                <input type="hidden" name="aksi" value="tambah">
-                <div class="col-md-5">
-                    <label class="form-label" for="anggotaEmail">Email</label>
-                    <input class="form-control" id="anggotaEmail" type="email" name="email" required value="<?= $this->escapeHtmlAttr($this->formEmail) ?>">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="anggotaNama">Nama</label>
-                    <input class="form-control" id="anggotaNama" name="nama" maxlength="100" value="<?= $this->escapeHtmlAttr($this->formNama) ?>" placeholder="Untuk akun baru">
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label" for="anggotaPeran">Peran</label>
-                    <select class="form-select" id="anggotaPeran" name="peran">
+            <form method="post" action="<?= $aksi ?>" autocomplete="off" id="orgUndang"><?= $csrf ?>
+                <input type="hidden" name="aksi" value="undang">
+                <fieldset class="row g-3"<?= $lengkap ? '' : ' disabled' ?>>
+                    <div class="col-md-5">
+                        <label class="form-label" for="anggotaEmail">Email</label>
+                        <input class="form-control" id="anggotaEmail" type="email" name="email" required value="<?= $this->escapeHtmlAttr($this->formEmail) ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="anggotaNama">Nama</label>
+                        <input class="form-control" id="anggotaNama" name="nama" maxlength="100" value="<?= $this->escapeHtmlAttr($this->formNama) ?>" placeholder="Untuk akun baru">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="anggotaPeran">Peran</label>
+                        <select class="form-select" id="anggotaPeran" name="peran">
 <?php foreach ($this->labelPeran as $nilai => $label) : ?>
-                        <option value="<?= $nilai ?>"<?= $nilai === $this->formPeran ? ' selected' : '' ?>><?= $this->escapeHtml($label) ?></option>
+                            <option value="<?= $nilai ?>"<?= $nilai === $this->formPeran ? ' selected' : '' ?>><?= $this->escapeHtml($label) ?></option>
 <?php endforeach ?>
-                    </select>
-                </div>
-                <div class="col-12 d-flex align-items-center gap-3 flex-wrap">
-                    <button class="btn btn-success fw-semibold"><i class="bi bi-plus-lg me-1"></i>Tambah</button>
-                    <span class="small text-body-secondary"><?= $this->bisaUndang
-                        ? 'Email yang belum terdaftar dibuatkan akun dan dikirimi undangan. Nama wajib diisi untuk akun baru.'
-                        : 'Email harus milik akun yang sudah terdaftar (pengiriman undangan belum aktif).' ?></span>
-                </div>
+                        </select>
+                    </div>
+<?php if ($adaModul) : ?>
+                    <div class="col-md-8" id="anggotaModul">
+                        <div class="form-label">Peran modul</div>
+<?php foreach ($this->peranModul as $modul => $daftar) : ?>
+<?php foreach ($daftar as $nama => $p) : $id = 'undang-' . preg_replace('/[^a-z0-9]/', '-', $nama); ?>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>"<?= in_array($nama, $this->formModul, true) ? ' checked' : '' ?>>
+                            <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml(($modul !== 'Lainnya' ? $modul . ': ' : '') . $p['label']) ?>
+<?php if ($p['keterangan'] !== '') : ?>
+                                <span class="d-block small text-body-secondary"><?= $this->escapeHtml($p['keterangan']) ?></span>
+<?php endif ?>
+                            </label>
+                        </div>
+<?php endforeach ?>
+<?php endforeach ?>
+                        <div class="form-text" id="anggotaModulAdmin" hidden>Admin organisasi memiliki semua izin, jadi tidak perlu peran modul.</div>
+                    </div>
+<?php endif ?>
+                    <div class="<?= $adaModul ? 'col-md-4' : 'col-md-5' ?>">
+                        <label class="form-label" for="anggotaBerakhir">Berlaku sampai</label>
+                        <input class="form-control" id="anggotaBerakhir" type="date" name="berakhir" min="<?= $this->escapeHtmlAttr($this->hariIni) ?>" value="<?= $this->escapeHtmlAttr($this->formBerakhir) ?>">
+                        <div class="form-text">Kosongkan untuk tanpa batas waktu.</div>
+                    </div>
+                    <div class="col-12 d-flex align-items-center gap-3 flex-wrap">
+                        <button class="btn btn-success fw-semibold"><i class="bi bi-send me-1"></i>Kirim undangan</button>
+                        <span class="small text-body-secondary">
+                            Orang yang diundang baru menjadi anggota setelah menerima undangannya (bisa dijawab selama <?= (int) $this->hariUndangan ?> hari).
+                            <?= $this->bisaUndang
+                                ? 'Email yang belum terdaftar dibuatkan akun dan dikirimi tautan membuat kata sandi; namanya wajib diisi.'
+                                : 'Email harus milik akun yang sudah terdaftar (pengiriman email belum aktif).' ?>
+                            <?= $this->emailAktif ? '' : 'Undangan tampil di lonceng dan halaman Organisasi miliknya.' ?>
+                        </span>
+                    </div>
+                </fieldset>
             </form>
         </div>
     </div>
@@ -227,16 +325,16 @@ $jam = function (string $w): string {
         <div class="card-body text-body-secondary">Belum ada catatan.</div>
 <?php else : ?>
         <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0">
+            <table class="table table-sm align-middle mb-0 org-blok org-riwayat">
                 <thead><tr><th>Waktu</th><th>Peristiwa</th><th>Oleh</th><th>Untuk</th><th>Keterangan</th></tr></thead>
                 <tbody>
 <?php foreach ($this->riwayat as $r) : ?>
                     <tr>
-                        <td class="text-nowrap small"><?= $this->escapeHtml($jam($r['waktuTampil'])) ?></td>
-                        <td><?= $this->escapeHtml($r['label']) ?></td>
-                        <td class="small"><?= $this->escapeHtml($r['pelaku'] ?? 'Terminal') ?></td>
-                        <td class="small"><?= $this->escapeHtml($r['sasaran'] ?? '–') ?></td>
-                        <td class="small text-break"><?= $this->escapeHtml($r['keterangan']) ?></td>
+                        <td class="text-nowrap small org-r-waktu"><?= $this->escapeHtml($jam($r['waktuTampil'])) ?></td>
+                        <td class="org-r-peristiwa"><?= $this->escapeHtml($r['label']) ?></td>
+                        <td class="small org-r-oleh"><?= $this->escapeHtml($r['pelaku'] ?? ($r['peristiwa'] === KelolaOrganisasi::UNDANGAN_LEWAT ? 'Otomatis' : 'Terminal')) ?></td>
+                        <td class="small org-r-untuk<?= $r['sasaran'] === null ? ' org-r-kosong' : '' ?>"><?= $this->escapeHtml($r['sasaran'] ?? '–') ?></td>
+                        <td class="small text-break org-r-ket<?= $r['keterangan'] === '' ? ' org-r-kosong' : '' ?>"><?= $this->escapeHtml($r['keterangan']) ?></td>
                     </tr>
 <?php endforeach ?>
                 </tbody>
@@ -244,73 +342,207 @@ $jam = function (string $w): string {
         </div>
 <?php endif ?>
     </div>
+
+<?php if ($adaModul) : ?>
+    <div class="modal fade" id="orgPeranModul" tabindex="-1" aria-labelledby="orgPeranModulJudul" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <form method="post" action="<?= $aksi ?>" class="modal-content" autocomplete="off"><?= $csrf ?>
+                <input type="hidden" name="aksi" value="peran_modul"><input type="hidden" name="user" value="">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="orgPeranModulJudul">Peran Modul</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+<?php foreach ($this->peranModul as $modul => $daftar) : ?>
+                    <div class="fw-semibold small text-uppercase text-body-secondary mt-2 mb-1"><?= $this->escapeHtml($modul) ?></div>
+<?php foreach ($daftar as $nama => $p) : $id = 'peran-' . preg_replace('/[^a-z0-9]/', '-', $nama); ?>
+                    <div class="d-flex align-items-start gap-2 mb-2" data-org-baris="<?= $this->escapeHtmlAttr($nama) ?>">
+                        <div class="form-check flex-grow-1">
+                            <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>">
+                            <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml($p['label']) ?>
+<?php if ($p['keterangan'] !== '') : ?>
+                                <span class="d-block small text-body-secondary"><?= $this->escapeHtml($p['keterangan']) ?></span>
+<?php endif ?>
+                            </label>
+                        </div>
+<?php if ($lengkap) : ?>
+                        <div style="width: 10.5rem" class="flex-shrink-0">
+                            <input class="form-control form-control-sm" type="date" name="peran_berakhir[<?= $this->escapeHtmlAttr($nama) ?>]" min="<?= $this->escapeHtmlAttr($this->hariIni) ?>" aria-label="<?= $this->escapeHtmlAttr($p['label']) ?> berlaku sampai" disabled>
+                        </div>
+<?php endif ?>
+                    </div>
+<?php endforeach ?>
+<?php endforeach ?>
+<?php if ($lengkap) : ?>
+                    <div class="form-text">Tanggal di kanan adalah hari terakhir peran itu berlaku. Kosongkan untuk tanpa batas waktu.</div>
+<?php endif ?>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button class="btn btn-success fw-semibold">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+<?php endif ?>
+
+<?php if ($lengkap) : ?>
+    <div class="modal fade" id="orgMasa" tabindex="-1" aria-labelledby="orgMasaJudul" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form method="post" action="<?= $aksi ?>" class="modal-content" autocomplete="off"><?= $csrf ?>
+                <input type="hidden" name="aksi" value="masa"><input type="hidden" name="user" value="">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="orgMasaJudul">Masa Berlaku</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="radio" name="masa_pilih" id="orgMasaTanpa" value="tanpa">
+                        <label class="form-check-label" for="orgMasaTanpa">Tanpa batas waktu</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="masa_pilih" id="orgMasaSampai" value="sampai">
+                        <label class="form-check-label" for="orgMasaSampai">Berlaku sampai tanggal</label>
+                    </div>
+                    <input class="form-control mt-2" type="date" name="berakhir" id="orgMasaTanggal" min="<?= $this->escapeHtmlAttr($this->hariIni) ?>" aria-label="Berlaku sampai tanggal">
+                    <div class="form-text">Sesudah tanggal itu hak anggota berhenti sendiri. Ia tetap terdaftar dan bisa diperpanjang kapan saja.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button class="btn btn-success fw-semibold">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal fade" id="orgTangguh" tabindex="-1" aria-labelledby="orgTangguhJudul" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form method="post" action="<?= $aksi ?>" class="modal-content" autocomplete="off"><?= $csrf ?>
+                <input type="hidden" name="aksi" value="tangguhkan"><input type="hidden" name="user" value="">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="orgTangguhJudul">Tangguhkan Anggota</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Hak <b id="orgTangguhNama"></b> di organisasi ini berhenti sampai diaktifkan lagi. Peran dan peran modulnya tetap tersimpan.</p>
+                    <label class="form-label" for="orgTangguhAlasan">Alasan</label>
+                    <input class="form-control" id="orgTangguhAlasan" name="alasan" maxlength="<?= KelolaOrganisasi::PANJANG_ALASAN_MAKS ?>" placeholder="Boleh kosong, mis. cuti">
+                    <div class="form-text">Alasan tercatat di riwayat organisasi.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button class="btn btn-warning fw-semibold"><i class="bi bi-pause-circle me-1"></i>Tangguhkan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+<?php endif ?>
 <?php endif ?>
 </div>
-<div class="modal fade" id="dapurDialog" tabindex="-1" aria-labelledby="dapurDialogJudul" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <form class="modal-content" id="dapurDialogForm" autocomplete="off">
-            <div class="modal-header"><h2 class="modal-title h5" id="dapurDialogJudul"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
-            <div class="modal-body"><div id="dapurDialogPesan"></div></div>
-            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-success fw-semibold" id="dapurDialogYa"></button></div>
-        </form>
-    </div>
-</div>
+<?= $this->partial('organisasi::dialog') ?>
 <script>
 (() => {
     document.querySelectorAll('.organisasi-kirim-saat-ganti').forEach((s) => s.addEventListener('change', () => s.form.requestSubmit()));
 
-    // Jendela dialog pengganti confirm() browser, sama dengan halaman Aset dan Berkas. Pesan berupa HTML yang sudah
-    // di-escape di server.
-    const el = document.getElementById('dapurDialog');
-    const ya = document.getElementById('dapurDialogYa');
-    let selesai = null;
-    el.style.zIndex = '1065';
-    el.addEventListener('show.bs.modal', () => setTimeout(() => {
-        const latar = document.querySelectorAll('.modal-backdrop');
-        if (latar.length > 1) {
-            latar[latar.length - 1].style.zIndex = '1060';
-        }
-    }));
-    el.addEventListener('shown.bs.modal', () => ya.focus());
-    el.addEventListener('hidden.bs.modal', () => {
-        if (document.querySelector('.modal.show')) {
-            document.body.classList.add('modal-open');
-        }
-        if (selesai) { const s = selesai; selesai = null; s(false); }
-    });
-    document.getElementById('dapurDialogForm').addEventListener('submit', (e) => {
-        e.preventDefault();
-        const s = selesai;
-        selesai = null;
-        bootstrap.Modal.getOrCreateInstance(el).hide();
-        s?.(true);
-    });
-    const dialog = ({ judul = 'Konfirmasi', pesan = '', tombol = 'Ya', bahaya = false }) => new Promise((hasil) => {
-        selesai = hasil;
-        document.getElementById('dapurDialogJudul').textContent = judul;
-        document.getElementById('dapurDialogPesan').innerHTML = pesan;
-        ya.textContent = tombol;
-        ya.className = 'btn fw-semibold ' + (bahaya ? 'btn-danger' : 'btn-success');
-        bootstrap.Modal.getOrCreateInstance(el).show();
-    });
+    const buka = (id) => bootstrap.Modal.getOrCreateInstance(document.getElementById(id)).show();
+    const isiUser = (id, tombol) => {
+        document.querySelector('#' + id + ' input[name=user]').value = tombol.dataset.orgUser;
+    };
 
-    // Tombol dalam form dengan data-konfirmasi: tanyakan dulu, baru kirim form.
-    document.addEventListener('click', async (e) => {
-        const tombol = e.target.closest('[data-konfirmasi]');
-        if (!tombol) {
-            return;
-        }
-        e.preventDefault();
-        const form = tombol.closest('form');
-        const ok = await dialog({
-            judul: tombol.dataset.judul || 'Konfirmasi',
-            pesan: tombol.dataset.konfirmasi,
-            tombol: tombol.dataset.tombol || 'Ya',
-            bahaya: tombol.dataset.bahaya === '1',
+    // Form undangan: admin organisasi punya semua izin, jadi pilihan peran modul dimatikan.
+    const peran = document.getElementById('anggotaPeran');
+    const modul = document.getElementById('anggotaModul');
+    if (peran && modul) {
+        const atur = () => {
+            const admin = peran.value === 'admin';
+            modul.querySelectorAll('input[type=checkbox]').forEach((c) => { c.disabled = admin; });
+            document.getElementById('anggotaModulAdmin').hidden = !admin;
+        };
+        peran.addEventListener('change', atur);
+        atur();
+    }
+
+    // Jendela peran modul: satu jendela untuk semua anggota, diisi dari tombol yang ditekan.
+    const jendelaPeran = document.getElementById('orgPeranModul');
+    if (jendelaPeran) {
+        const selaras = (baris) => {
+            const tgl = baris.querySelector('input[type=date]');
+            if (tgl) {
+                tgl.disabled = !baris.querySelector('input[type=checkbox]').checked;
+            }
+        };
+        jendelaPeran.querySelectorAll('[data-org-baris]').forEach((b) => b.querySelector('input[type=checkbox]').addEventListener('change', () => selaras(b)));
+        document.addEventListener('click', (e) => {
+            const t = e.target.closest('[data-org-peran]');
+            if (!t) {
+                return;
+            }
+            const punya = JSON.parse(t.dataset.orgPeran || '{}') || {};
+            isiUser('orgPeranModul', t);
+            document.getElementById('orgPeranModulJudul').textContent = 'Peran Modul: ' + t.dataset.orgNama;
+            jendelaPeran.querySelectorAll('[data-org-baris]').forEach((b) => {
+                const nama = b.dataset.orgBaris;
+                const ada = Object.prototype.hasOwnProperty.call(punya, nama);
+                b.querySelector('input[type=checkbox]').checked = ada;
+                const tgl = b.querySelector('input[type=date]');
+                if (tgl) {
+                    tgl.value = ada && punya[nama] ? punya[nama] : '';
+                }
+                selaras(b);
+            });
+            buka('orgPeranModul');
         });
-        if (ok && form) {
-            form.submit();
-        }
-    });
+    }
+
+    // Jendela masa berlaku.
+    const tanggal = document.getElementById('orgMasaTanggal');
+    if (tanggal) {
+        const tanpa = document.getElementById('orgMasaTanpa');
+        const sampai = document.getElementById('orgMasaSampai');
+        // Kotak tanggal selalu bisa diisi: mengisinya memilih "sampai tanggal", memilih "tanpa batas" mengosongkannya.
+        const atur = () => {
+            if (tanpa.checked) {
+                tanggal.value = '';
+            }
+            tanggal.required = sampai.checked;
+        };
+        tanpa.addEventListener('change', atur);
+        sampai.addEventListener('change', () => { atur(); tanggal.focus(); });
+        tanggal.addEventListener('input', () => {
+            if (tanggal.value !== '') {
+                sampai.checked = true;
+            }
+            atur();
+        });
+        document.addEventListener('click', (e) => {
+            const t = e.target.closest('[data-org-masa]');
+            if (!t) {
+                return;
+            }
+            isiUser('orgMasa', t);
+            document.getElementById('orgMasaJudul').textContent = 'Masa Berlaku: ' + t.dataset.orgNama;
+            const kini = t.dataset.orgMasa || '';
+            // Tanggal yang sudah lewat tidak bisa dipilih lagi: mulai dari kosong agar admin memilih tanggal baru.
+            tanggal.value = kini >= tanggal.min ? kini : '';
+            tanpa.checked = kini === '';
+            sampai.checked = kini !== '';
+            atur();
+            buka('orgMasa');
+        });
+    }
+
+    // Jendela tangguhkan.
+    if (document.getElementById('orgTangguh')) {
+        document.addEventListener('click', (e) => {
+            const t = e.target.closest('[data-org-tangguh]');
+            if (!t) {
+                return;
+            }
+            isiUser('orgTangguh', t);
+            document.getElementById('orgTangguhNama').textContent = t.dataset.orgNama;
+            document.getElementById('orgTangguhAlasan').value = '';
+            buka('orgTangguh');
+        });
+    }
 })();
 </script>
