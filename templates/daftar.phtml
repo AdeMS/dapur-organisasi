@@ -4,6 +4,9 @@
  * website ini serta form membuat organisasi baru.
  *
  * @var list<array{organisasi: AdeMS\Dapur\Organisasi\Organisasi, peran: string}> $milik
+ * @var list<array<string, mixed>> $undangan     undangan yang menunggu jawaban user ini
+ * @var list<array{organisasi: AdeMS\Dapur\Organisasi\Organisasi, status: string, berakhir: ?string, berakhirTampil: ?string}> $tidakBerlaku
+ *      organisasi tempat keanggotaan user sedang ditangguhkan atau sudah berakhir
  * @var string|null $kodeAktif
  * @var list<array{organisasi: AdeMS\Dapur\Organisasi\Organisasi, anggota: int}> $semua
  * @var bool $adminWebsite
@@ -32,10 +35,40 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
 
 <?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
 
+<?php if ($this->undangan !== []) : ?>
+    <div class="card mb-4 border-info" id="orgUndangan">
+        <div class="card-header fw-semibold"><i class="bi bi-envelope-paper me-2"></i>Undangan untuk Anda (<?= count($this->undangan) ?>)</div>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->undangan as $u) : $o = $u['organisasi']; ?>
+            <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                <div style="flex: 1 1 16rem; min-width: 0">
+                    <div><span class="fw-semibold"><?= $this->escapeHtml($o->nama) ?></span><?= $o->keteranganNama() !== '' ? ' <span class="text-body-secondary small">(' . $this->escapeHtml($o->keteranganNama()) . ')</span>' : '' ?></div>
+                    <div class="small">
+                        Mengundang Anda sebagai <b><?= $this->escapeHtml(strtolower($u['labelPeran'])) ?></b><?= $u['labelModul'] !== [] ? ' · ' . $this->escapeHtml(implode(', ', $u['labelModul'])) : '' ?><?= $u['berakhirTampil'] !== null ? ' · berlaku sampai ' . $this->escapeHtml($u['berakhirTampil']) : '' ?>
+                    </div>
+                    <div class="small text-body-secondary"><?= $u['pengundang'] !== null ? 'Dari ' . $this->escapeHtml($u['pengundang']) . ' · ' : '' ?>bisa dijawab sampai <?= $this->escapeHtml($u['batasTampil']) ?></div>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
+                    <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
+                        <input type="hidden" name="aksi" value="undangan_terima"><input type="hidden" name="undangan" value="<?= $this->escapeHtmlAttr($u['kode']) ?>">
+                        <button class="btn btn-sm btn-success fw-semibold"><i class="bi bi-check-lg me-1"></i>Terima</button>
+                    </form>
+                    <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
+                        <input type="hidden" name="aksi" value="undangan_tolak"><input type="hidden" name="undangan" value="<?= $this->escapeHtmlAttr($u['kode']) ?>">
+                        <button class="btn btn-sm btn-outline-secondary" data-judul="Tolak Undangan" data-tombol="Tolak" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Tolak undangan bergabung ke <b>' . $this->escapeHtml($o->nama) . '</b>?') ?>">Tolak</button>
+                    </form>
+                </div>
+            </li>
+<?php endforeach ?>
+        </ul>
+        <div class="card-footer small text-body-secondary">Anda baru menjadi anggota setelah menerima undangan.</div>
+    </div>
+<?php endif ?>
+
     <div class="card mb-4">
         <div class="card-header fw-semibold"><i class="bi bi-person-workspace me-2"></i>Organisasi Saya</div>
-<?php if ($this->milik === []) : ?>
-        <div class="card-body text-body-secondary">Anda belum menjadi anggota organisasi mana pun. Minta admin organisasi Anda menambahkan email Anda.</div>
+<?php if ($this->milik === [] && $this->tidakBerlaku === []) : ?>
+        <div class="card-body text-body-secondary">Anda belum menjadi anggota organisasi mana pun. Minta admin organisasi Anda mengundang email Anda.</div>
 <?php else : ?>
         <ul class="list-group list-group-flush">
 <?php foreach ($this->milik as $m) : $o = $m['organisasi']; $aktif = $o->kode === $this->kodeAktif; ?>
@@ -57,6 +90,19 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
                     <button class="btn btn-sm btn-outline-success">Pakai</button>
                 </form>
 <?php endif ?>
+            </li>
+<?php endforeach ?>
+<?php foreach ($this->tidakBerlaku as $t) : $o = $t['organisasi']; $tangguh = $t['status'] === KelolaOrganisasi::STATUS_TANGGUH; ?>
+            <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                <div class="flex-grow-1">
+                    <span class="fw-semibold text-body-secondary"><?= $this->escapeHtml($o->nama) ?></span>
+                    <div class="small text-body-secondary">
+                        <?= $tangguh
+                            ? 'Keanggotaan Anda sedang ditangguhkan. Hubungi admin organisasi ini.'
+                            : 'Keanggotaan Anda berakhir ' . $this->escapeHtml((string) $t['berakhirTampil']) . '. Hubungi admin organisasi ini bila perlu diperpanjang.' ?>
+                    </div>
+                </div>
+                <span class="badge <?= $tangguh ? 'text-bg-warning' : 'text-bg-danger' ?>"><?= $tangguh ? 'Ditangguhkan' : 'Berakhir' ?></span>
             </li>
 <?php endforeach ?>
         </ul>
@@ -116,3 +162,4 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
     </div>
 <?php endif ?>
 </div>
+<?= $this->partial('organisasi::dialog') ?>
