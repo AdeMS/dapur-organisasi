@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace AdeMS\Dapur\Organisasi;
 
+use AdeMS\Dapur\Dashboard\PenjagaIzin;
 use AdeMS\Dapur\Organisasi\Handler\AksesHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
+use AdeMS\Dapur\Organisasi\Handler\PeranHandler;
 use AdeMS\Dapur\Organisasi\Notifikasi\SumberOrganisasi;
 
 /**
@@ -39,6 +41,7 @@ final class ConfigProvider
                 ],
                 'halaman' => [
                     ['rute' => 'organisasi.akses', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}/akses', 'handler' => AksesHandler::class],
+                    ['rute' => 'organisasi.peran', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}/peran', 'handler' => PeranHandler::class, 'metode' => ['GET', 'POST']],
                     ['rute' => 'organisasi.detail', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}', 'handler' => OrganisasiDetailHandler::class, 'metode' => ['GET', 'POST']],
                     ['rute' => 'organisasi.daftar', 'jalur' => PabrikLayanan::JALUR, 'handler' => OrganisasiHandler::class, 'metode' => ['GET', 'POST'], 'menu' => $menu],
                 ],
@@ -58,6 +61,10 @@ final class ConfigProvider
                     OrganisasiHandler::class,
                     OrganisasiDetailHandler::class,
                     AksesHandler::class,
+                    PeranHandler::class,
+                    KelolaPeran::class,
+                    // Kunci 'izin' pada halaman dan menu dashboard dijawab oleh organisasi yang sedang dipakai user.
+                    PenjagaIzin::class,
                 ], PabrikLayanan::class),
             ],
         ];
