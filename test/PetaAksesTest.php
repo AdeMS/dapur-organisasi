@@ -61,4 +61,21 @@ final class PetaAksesTest extends Basis
         self::assertSame('Pembaca', $daftar->labelPeran('uang.pembaca'));
         self::assertSame('kabel.lama', $daftar->labelPeran('kabel.lama'), 'peran yang tidak terdaftar lagi tampil apa adanya');
     }
+
+    public function testEmailPilihanAnggotaTanpaAksesWebsite(): void
+    {
+        // Admin super tidak punya baris akses ke website; pilihan emailnya disimpan dapur-user di pengaturan akun.
+        $o      = $this->kelola->buat(self::LINGKUP, 'PT Contoh', '', '', 1, 1);
+        $utama  = $this->kelola->anggota($o->id)[0]['email'];
+        $kantor = $this->user->email()->tambah(1, 'satu@kantor.test');
+        $this->db->query('DELETE FROM uji_user_akses WHERE user_id = ? AND lingkup = ?', [1, self::LINGKUP]);
+        $this->db->query('INSERT INTO uji_user_pengaturan (user_id, kunci, nilai) VALUES (?, ?, ?)', [1, 'user.email.' . self::LINGKUP, (string) $kantor]);
+
+        self::assertSame('satu@kantor.test', $this->kelola->anggota($o->id)[0]['email']);
+
+        // Nomor email milik akun lain diabaikan.
+        $lain = $this->user->email()->id(2, $this->user->cariId(2)->email);
+        $this->db->query('UPDATE uji_user_pengaturan SET nilai = ? WHERE user_id = ?', [(string) $lain, 1]);
+        self::assertSame($utama, $this->kelola->anggota($o->id)[0]['email']);
+    }
 }
