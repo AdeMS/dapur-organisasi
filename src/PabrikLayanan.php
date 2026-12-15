@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace AdeMS\Dapur\Organisasi;
 
+use AdeMS\Dapur\Dashboard\PenjagaIzin;
 use AdeMS\Dapur\Dashboard\Pengaturan as PengaturanDashboard;
 use AdeMS\Dapur\Database\PabrikPemasang;
 use AdeMS\Dapur\Email\PengirimEmail;
@@ -11,6 +12,7 @@ use AdeMS\Dapur\Email\SuratTemplat;
 use AdeMS\Dapur\Organisasi\Handler\AksesHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
+use AdeMS\Dapur\Organisasi\Handler\PeranHandler;
 use AdeMS\Dapur\Organisasi\Notifikasi\SumberOrganisasi;
 use AdeMS\Dapur\User\DaftarUser;
 use AdeMS\Dapur\User\Konteks;
@@ -60,6 +62,9 @@ final class PabrikLayanan
             Izin::class             => new Izin($c->get(KelolaOrganisasi::class)),
             OrganisasiAktif::class  => new OrganisasiAktif($c->get(KelolaOrganisasi::class)),
             OrganisasiHandler::class => new OrganisasiHandler(...self::dasar($c)),
+            KelolaPeran::class       => new KelolaPeran($c->get(Adapter::class), $c->get(NamaTabel::class), $c->get(KelolaOrganisasi::class)),
+            PenjagaIzin::class       => new PenjagaIzinOrganisasi($c->get(KelolaOrganisasi::class), $c->get(Izin::class), $c->get(OrganisasiAktif::class), Konteks::lingkup()),
+            PeranHandler::class      => new PeranHandler(...self::dasar($c), ...[$c->get(KelolaPeran::class)]),
             AksesHandler::class      => new AksesHandler(...self::dasar($c)),
             OrganisasiDetailHandler::class => new OrganisasiDetailHandler(
                 ...self::dasar($c),
