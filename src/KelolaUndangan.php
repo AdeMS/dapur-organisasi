@@ -84,7 +84,7 @@ final class KelolaUndangan
         if (! in_array($peran, KelolaOrganisasi::PERAN, true)) {
             throw new GagalOrganisasi('Peran tidak dikenal.');
         }
-        $peranModul = $peran === KelolaOrganisasi::PERAN_ADMIN ? [] : $this->periksaPeranModul($peranModul);
+        $peranModul = $peran === KelolaOrganisasi::PERAN_ADMIN ? [] : $this->periksaPeranModul($o, $peranModul);
         $berakhir   = $this->kelola->periksaTanggal($berakhir);
 
         $ada = $this->kelola->keanggotaan($o->id, $sasaran->id);
@@ -113,7 +113,7 @@ final class KelolaUndangan
                     $berakhir, self::MENUNGGU, $akunBaru ? 1 : 0, $pelakuId, $kini->format('Y-m-d H:i:s'), self::batas($kini),
                 ],
             );
-            $this->kelola->catat($o->id, KelolaOrganisasi::UNDANG, $pelakuId, $sasaran->id, KelolaOrganisasi::uraianAnggota($peran, $berakhir, $peranModul), $ip);
+            $this->kelola->catat($o->id, KelolaOrganisasi::UNDANG, $pelakuId, $sasaran->id, KelolaOrganisasi::uraianAnggota($peran, $berakhir, $this->kelola->namaPeran($o->id, $peranModul)), $ip);
         });
 
         return $this->satu($kode) ?? throw new GagalOrganisasi('Undangan gagal dibuat.');
@@ -245,10 +245,10 @@ final class KelolaUndangan
         $u = $this->milikUser($kode, $userId);
         $o = $this->kelola->cariId($u['organisasi_id']);
         if ($o === null || ! $o->aktif) {
-            throw new GagalOrganisasi('Organisasi ini sedang nonaktif. Hubungi adminnya.');
+            throw new GagalOrganisasi('Organisasi ini sedang nonaktif. Hubungi admin website ini.');
         }
         if ($u['berakhir'] !== null && $u['berakhir'] < $this->kelola->hariIni()) {
-            throw new GagalOrganisasi('Masa berlaku yang ditawarkan undangan ini sudah lewat. Minta admin organisasi mengundang lagi.');
+            throw new GagalOrganisasi('Masa berlaku yang ditawarkan undangan ini sudah lewat. Minta Admin Organisasi mengundang lagi.');
         }
 
         $this->transaksiDb(function () use ($o, $u, $userId, $ip): void {
@@ -257,7 +257,7 @@ final class KelolaUndangan
                 $this->kelola->daftarkan($o, $userId, $u['peran'], $u['berakhir'], $u['peran_modul']);
             }
             $this->tutup($u['id'], self::DITERIMA);
-            $this->kelola->catat($o->id, KelolaOrganisasi::TERIMA, $userId, $userId, KelolaOrganisasi::uraianAnggota($u['peran'], $u['berakhir'], $u['peran_modul']), $ip);
+            $this->kelola->catat($o->id, KelolaOrganisasi::TERIMA, $userId, $userId, KelolaOrganisasi::uraianAnggota($u['peran'], $u['berakhir'], $this->kelola->namaPeran($o->id, $u['peran_modul'])), $ip);
         });
 
         return $o;
@@ -458,11 +458,11 @@ final class KelolaUndangan
      * @param array<mixed> $peran
      * @return list<string>
      */
-    private function periksaPeranModul(array $peran): array
+    private function periksaPeranModul(Organisasi $o, array $peran): array
     {
         $hasil = [];
         foreach ($peran as $p) {
-            if (! is_string($p) || ! $this->kelola->daftarIzin()->adaPeran($p)) {
+            if (! is_string($p) || ! $this->kelola->daftarIzinUntuk($o->id, [$p])->adaPeran($p)) {
                 throw new GagalOrganisasi('Peran ' . (is_string($p) ? $p : '?') . ' tidak dikenal.');
             }
             $hasil[$p] = true;
