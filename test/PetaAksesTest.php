@@ -32,7 +32,7 @@ final class PetaAksesTest extends Basis
 
         self::assertSame([1, 2], array_column(PetaAkses::pemilik($susunan, 'kabel.aset.ajukan'), 'user_id'));
         self::assertSame([1], array_column(PetaAkses::pemilik($susunan, 'kabel.aset.setujui'), 'user_id'));
-        self::assertSame('Admin organisasi', PetaAkses::uraianAsal($daftar, $per[1]['kabel.aset.lihat']));
+        self::assertSame('Admin Organisasi', PetaAkses::uraianAsal($daftar, $per[1]['kabel.aset.lihat']));
         self::assertSame('Kabel: Pemantau, Kabel: Teknisi', PetaAkses::uraianAsal($daftar, $per[2]['kabel.aset.lihat']));
 
         // Peran yang sudah berakhir tidak memberi izin lagi.
