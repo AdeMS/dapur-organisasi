@@ -26,9 +26,22 @@ use InvalidArgumentException;
  * Izin boleh juga ditulis dengan label pendek untuk judul kolom di halaman "Siapa boleh apa":
  *
  *     'kabel.aset.lihat' => ['label' => 'Lihat aset', 'keterangan' => 'Melihat aset dan peta'],
+ *
+ * Kunci 'butuh' menyebut izin yang harus ikut dimiliki; saat admin organisasi menyusun peran buatan, izin itu ikut
+ * tercentang:
+ *
+ *     'kabel.aset.ubah' => ['label' => 'Ubah aset', 'keterangan' => '...', 'butuh' => ['kabel.aset.lihat']],
+ *
+ * Peran buatan organisasi (KelolaPeran) ditambahkan lewat denganBuatan(), sehingga dibaca sama seperti peran bawaan.
  */
 final class DaftarIzin
 {
+    /** Awalan nama peran buatan organisasi: 'buatan:<kode>'. POLA melarang titik dua, jadi tidak bisa bentrok. */
+    public const BUATAN = 'buatan:';
+
+    /** Judul kelompok peran buatan di daftar pilihan peran. */
+    public const MODUL_BUATAN = 'Peran buatan';
+
     private const POLA = '/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/';
 
     /** @var array<string, string> izin => keterangan */
@@ -37,14 +50,24 @@ final class DaftarIzin
     /** @var array<string, string> izin => label pendek (bawaan: keterangannya) */
     public readonly array $labelIzin;
 
+    /** @var array<string, list<string>> izin => izin lain yang dibutuhkannya (langsung) */
+    public readonly array $butuh;
+
     /** @var array<string, array{label: string, modul: string, izin: list<string>, keterangan: string}> */
     public readonly array $peran;
 
-    /** @param array<mixed> $config isi kunci 'organisasi' */
-    public function __construct(array $config = [])
+    /** @var array<mixed> */
+    private readonly array $config;
+
+    /**
+     * @param array<mixed> $config isi kunci 'organisasi'
+     * @param array<string, array{label: string, modul: string, izin: list<string>, keterangan: string}> $buatan hanya dari denganBuatan()
+     */
+    public function __construct(array $config = [], array $buatan = [])
     {
         $izin  = [];
         $label = [];
+        $butuh = [];
         foreach ((array) ($config['izin'] ?? []) as $nama => $isi) {
             // Bentuk singkat: 'nama' => 'keterangan'. Bentuk lengkap: 'nama' => ['label' => ..., 'keterangan' => ...].
             $keterangan = is_array($isi) ? ($isi['keterangan'] ?? $isi['label'] ?? null) : $isi;
@@ -52,7 +75,14 @@ final class DaftarIzin
                 throw new InvalidArgumentException('Izin organisasi tidak sah: ' . var_export($nama, true));
             }
             $izin[$nama]  = $keterangan;
+            $butuh[$nama] = is_array($isi) ? array_values(array_filter((array) ($isi['butuh'] ?? []), 'is_string')) : [];
             $label[$nama] = is_array($isi) && is_string($isi['label'] ?? null) && $isi['label'] !== '' ? $isi['label'] : $keterangan;
+        }
+
+        foreach ($butuh as $nama => $daftar) {
+            if (($asing = array_diff($daftar, array_keys($izin))) !== []) {
+                throw new InvalidArgumentException("Izin {$nama} membutuhkan izin yang tidak terdaftar: " . implode(', ', $asing));
+            }
         }
 
         $peran = [];
@@ -77,7 +107,50 @@ final class DaftarIzin
 
         $this->izin      = $izin;
         $this->labelIzin = $label;
-        $this->peran     = $peran;
+        $this->butuh     = $butuh;
+        // Peran buatan dari denganBuatan(): namanya berbentuk 'buatan:<kode>' dan izinnya sudah disaring.
+        $this->peran     = $peran + $buatan;
+        $this->config    = $config;
+    }
+
+    /**
+     * Daftar yang sama ditambah peran buatan satu organisasi. Izin yang tidak lagi didaftarkan modul dilewati.
+     *
+     * @param array<string, array{nama: string, keterangan: string, izin: list<string>}> $buatan kode => peran
+     */
+    public function denganBuatan(array $buatan): self
+    {
+        $peran = [];
+        foreach ($buatan as $kode => $p) {
+            $peran[self::BUATAN . $kode] = [
+                'label'      => $p['nama'],
+                'modul'      => '',
+                'izin'       => array_values(array_filter($p['izin'], fn (string $i): bool => isset($this->izin[$i]))),
+                'keterangan' => $p['keterangan'],
+            ];
+        }
+
+        return new self($this->config, $peran);
+    }
+
+    /**
+     * Izin yang dipilih beserta semua izin yang dibutuhkannya, menurut urutan pendaftaran.
+     *
+     * @param list<string> $izin
+     * @return list<string>
+     */
+    public function denganKebutuhan(array $izin): array
+    {
+        $hasil = [];
+        while ($izin !== []) {
+            $i = array_pop($izin);
+            if (! isset($hasil[$i])) {
+                $hasil[$i] = true;
+                array_push($izin, ...($this->butuh[$i] ?? []));
+            }
+        }
+
+        return array_values(array_filter(array_keys($this->izin), static fn (string $i): bool => isset($hasil[$i])));
     }
 
     public function adaPeran(string $peran): bool
@@ -142,7 +215,8 @@ final class DaftarIzin
     {
         $hasil = [];
         foreach ($this->peran as $nama => $p) {
-            $hasil[$p['modul'] !== '' ? $p['modul'] : 'Lainnya'][$nama] = $p;
+            $modul = str_starts_with($nama, self::BUATAN) ? self::MODUL_BUATAN : ($p['modul'] !== '' ? $p['modul'] : 'Lainnya');
+            $hasil[$modul][$nama] = $p;
         }
 
         return $hasil;
