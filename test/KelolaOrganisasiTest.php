@@ -13,7 +13,6 @@ use AdeMS\Dapur\Organisasi\KelolaOrganisasi as K;
 use AdeMS\Dapur\Organisasi\NamaTabel;
 use AdeMS\Dapur\Organisasi\OrganisasiAktif;
 use AdeMS\Dapur\Organisasi\OrganisasiSkema;
-use AdeMS\Dapur\User\Sesi;
 use AdeMS\Dapur\User\UserSkema;
 use InvalidArgumentException;
 use Laminas\Db\Adapter\Adapter;
@@ -208,36 +207,5 @@ final class KelolaOrganisasiTest extends TestCase
         $db->query('DELETE FROM uji_user WHERE id = 3', Adapter::QUERY_MODE_EXECUTE);
 
         self::assertSame([1], array_column($this->kelola->anggota($o->id), 'user_id'));
-    }
-}
-
-/** Session di memori untuk uji. */
-final class SesiUji implements Sesi
-{
-    /** @var array<string, mixed> */
-    private array $isi = [];
-
-    public function ambil(string $kunci): mixed
-    {
-        return $this->isi[$kunci] ?? null;
-    }
-
-    public function simpan(string $kunci, mixed $nilai): void
-    {
-        $this->isi[$kunci] = $nilai;
-    }
-
-    public function hapus(string $kunci): void
-    {
-        unset($this->isi[$kunci]);
-    }
-
-    public function gantiId(): void
-    {
-    }
-
-    public function hancurkan(): void
-    {
-        $this->isi = [];
     }
 }
