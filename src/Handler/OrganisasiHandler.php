@@ -6,6 +6,7 @@ namespace AdeMS\Dapur\Organisasi\Handler;
 
 use AdeMS\Dapur\Organisasi\GagalOrganisasi;
 use AdeMS\Dapur\Organisasi\OrganisasiAktif;
+use AdeMS\Dapur\Organisasi\Tampil;
 use AdeMS\Dapur\User\DaftarUser;
 use AdeMS\Dapur\User\Sesi;
 use AdeMS\Dapur\User\User;
@@ -18,9 +19,12 @@ use Psr\Http\Message\ServerRequestInterface;
  * Halaman Organisasi: organisasi tempat user menjadi anggota (dan memilih organisasi aktif). Admin website juga melihat
  * semua organisasi di website ini dan bisa membuat organisasi baru dengan admin pertamanya.
  *
+ * Undangan yang menunggu jawaban user tampil paling atas, dengan tombol Terima dan Tolak.
+ *
  * Aksi (POST):
  * - pilih: menjadikan organisasi (kode) organisasi aktif, lalu kembali ke alamat 'kembali' (jalur di website ini);
- * - buat: membuat organisasi (khusus admin website); admin pertamanya akun dengan email 'email_admin', atau pembuatnya.
+ * - buat: membuat organisasi (khusus admin website); admin pertamanya akun dengan email 'email_admin', atau pembuatnya;
+ * - undangan_terima, undangan_tolak: menjawab undangan (kode di isian 'undangan'). Dikirim juga oleh tombol di lonceng.
  */
 final class OrganisasiHandler extends HandlerOrganisasi
 {
@@ -34,6 +38,10 @@ final class OrganisasiHandler extends HandlerOrganisasi
 
         return $this->penyaji->halaman(self::TEMPLATE, $request, $pesan + $form + [
             'milik'        => $milik,
+            'undangan'     => array_map($this->tampilUndangan(...), $this->undangan->untukUser($user->id, $this->lingkup)),
+            'tidakBerlaku' => array_map(static fn (array $t): array => $t + [
+                'berakhirTampil' => $t['berakhir'] !== null ? Tampil::tanggal($t['berakhir']) : null,
+            ], $this->kelola->tidakBerlaku($user->id, $this->lingkup)),
             'kodeAktif'    => $aktif['organisasi']->kode ?? null,
             'semua'        => $admin ? $this->kelola->semua($this->lingkup) : [],
             'adminWebsite' => $admin,
@@ -50,8 +58,37 @@ final class OrganisasiHandler extends HandlerOrganisasi
         return match ($isi['aksi'] ?? null) {
             'pilih' => $this->pilih($sesi, $user, $isi),
             'buat'  => $this->buat($request, $user, $sesi, $isi),
+            'undangan_terima', 'undangan_tolak' => $this->jawab($request, $user, $sesi, $isi),
             default => new EmptyResponse(400),
         };
+    }
+
+    /**
+     * Menerima atau menolak undangan milik user ini.
+     *
+     * @param array<mixed> $isi
+     */
+    private function jawab(ServerRequestInterface $request, User $user, Sesi $sesi, array $isi): ResponseInterface
+    {
+        $kode = self::teks($isi, 'undangan');
+        try {
+            if ($isi['aksi'] === 'undangan_tolak') {
+                $o = $this->undangan->tolak($kode, $user->id, self::ip($request));
+
+                return $this->alihkan($sesi, $this->alamat, "Undangan bergabung ke {$o->nama} ditolak.");
+            }
+
+            $punya = $this->aktif->untuk($sesi, $user->id, $this->lingkup) !== null;
+            $o     = $this->undangan->terima($kode, $user->id, self::ip($request));
+            if (! $punya) {
+                // Organisasi pertamanya: langsung dipakai.
+                $sesi->simpan(OrganisasiAktif::SESI, $o->kode);
+            }
+
+            return $this->alihkan($sesi, $this->alamat, "Anda sekarang anggota {$o->nama}." . ($punya ? ' Tekan Pakai untuk bekerja di organisasi ini.' : ''));
+        } catch (GagalOrganisasi $e) {
+            return $this->alihkan($sesi, $this->alamat, null, $e->getMessage());
+        }
     }
 
     /** @param array<mixed> $isi */
