@@ -77,7 +77,7 @@ final class SumberOrganisasiTest extends Basis
         $saya = $this->lonceng(2);
         self::assertCount(1, $saya);
         self::assertStringStartsWith('Keanggotaan Anda di ', $saya[0]->judul);
-        self::assertStringContainsString('Hubungi admin organisasi', $saya[0]->keterangan);
+        self::assertStringContainsString('Hubungi Admin Organisasi', $saya[0]->keterangan);
 
         // Peran modul yang segera berakhir.
         $this->kelola->aturMasaBerlaku($o, 2, null, 1);
