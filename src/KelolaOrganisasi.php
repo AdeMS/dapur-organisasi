@@ -5,20 +5,30 @@ declare(strict_types=1);
 namespace AdeMS\Dapur\Organisasi;
 
 use AdeMS\Dapur\Database\IdBaru;
-use Laminas\Db\Adapter\Adapter;
+use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 use Laminas\Db\Adapter\AdapterInterface;
+use Laminas\Db\Metadata\Source\Factory;
 use Throwable;
 
 /**
  * Data organisasi: membuat dan mengubah organisasi, anggota, peran dasar, peran modul, dan riwayatnya.
  *
  * Aturan yang dijaga di sini (bukan di halaman), agar berlaku juga untuk perintah dan modul lain:
- * - setiap organisasi selalu punya paling sedikit satu admin aktif;
+ * - setiap organisasi selalu punya paling sedikit satu admin tetap: aktif, tidak ditangguhkan, dan tanpa tanggal
+ *   berakhir;
  * - peran modul harus terdaftar di DaftarIzin;
  * - setiap perubahan dicatat di riwayat organisasi.
+ *
+ * Keanggotaan BERLAKU bila anggota belum dikeluarkan, tidak sedang ditangguhkan, dan tanggal berakhirnya (bila ada)
+ * belum lewat. Tanggal berakhir adalah hari terakhir berlaku, dihitung menurut zona waktu website. Hak anggota yang
+ * tidak berlaku berhenti dengan sendirinya; perannya tetap tersimpan sampai ia dikeluarkan.
  */
 final class KelolaOrganisasi
 {
+    use AlatDb;
+
     public const PERAN_ADMIN   = 'admin';
     public const PERAN_ANGGOTA = 'anggota';
     public const PERAN = [self::PERAN_ADMIN, self::PERAN_ANGGOTA];
@@ -38,6 +48,15 @@ final class KelolaOrganisasi
     public const KELUARKAN     = 'keluarkan';
     public const UBAH_PERAN    = 'ubah_peran';
     public const PERAN_MODUL   = 'peran_modul';
+    public const MASA_BERLAKU  = 'masa_berlaku';
+    public const TANGGUHKAN    = 'tangguhkan';
+    public const LANJUTKAN     = 'lanjutkan';
+    public const UNDANG        = 'undang';
+    public const UNDANG_ULANG  = 'undang_ulang';
+    public const TERIMA        = 'terima_undangan';
+    public const TOLAK         = 'tolak_undangan';
+    public const BATAL_UNDANGAN = 'batal_undangan';
+    public const UNDANGAN_LEWAT = 'undangan_lewat';
 
     public const LABEL_PERISTIWA = [
         self::BUAT        => 'Organisasi dibuat',
@@ -48,19 +67,53 @@ final class KelolaOrganisasi
         self::KELUARKAN   => 'Anggota dikeluarkan',
         self::UBAH_PERAN  => 'Peran diubah',
         self::PERAN_MODUL => 'Peran modul diubah',
+        self::MASA_BERLAKU => 'Masa berlaku diubah',
+        self::TANGGUHKAN  => 'Anggota ditangguhkan',
+        self::LANJUTKAN   => 'Anggota diaktifkan lagi',
+        self::UNDANG      => 'Undangan dikirim',
+        self::UNDANG_ULANG => 'Undangan dikirim ulang',
+        self::TERIMA      => 'Undangan diterima',
+        self::TOLAK       => 'Undangan ditolak',
+        self::BATAL_UNDANGAN => 'Undangan dibatalkan',
+        self::UNDANGAN_LEWAT => 'Undangan kedaluwarsa',
     ];
 
+    // Keadaan keanggotaan.
+    public const STATUS_AKTIF    = 'aktif';
+    public const STATUS_TANGGUH  = 'ditangguhkan';
+    public const STATUS_BERAKHIR = 'berakhir';
+    public const STATUS_KELUAR   = 'keluar';
+
+    public const LABEL_STATUS = [
+        self::STATUS_AKTIF    => 'Aktif',
+        self::STATUS_TANGGUH  => 'Ditangguhkan',
+        self::STATUS_BERAKHIR => 'Berakhir',
+        self::STATUS_KELUAR   => 'Dikeluarkan',
+    ];
+
+    public const PANJANG_ALASAN_MAKS = 100;
+
     public const PESAN_BELUM_DIPASANG = 'Tabel organisasi belum dibuat. Jalankan "php dapur pasang" dari folder inti Dapur.';
+    public const PESAN_PERLU_PASANG   = 'Undangan, masa berlaku, dan penangguhan butuh pembaruan tabel. Jalankan "php dapur pasang" dari folder inti Dapur.';
 
     private const HURUF_KODE = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
     private ?bool $tersedia = null;
+    private ?bool $lengkap  = null;
+    private readonly DateTimeZone $zona;
 
+    /**
+     * @param DateTimeZone|null $zona zona waktu website: menentukan kapan sebuah tanggal berakhir sudah lewat
+     * @param Closure|null      $jam  jam sekarang (DateTimeImmutable), untuk uji; bawaan jam server
+     */
     public function __construct(
         private readonly AdapterInterface $db,
         private readonly NamaTabel $t,
         private readonly DaftarIzin $izin = new DaftarIzin(),
+        ?DateTimeZone $zona = null,
+        private readonly ?Closure $jam = null,
     ) {
+        $this->zona = $zona ?? new DateTimeZone('UTC');
     }
 
     public function daftarIzin(): DaftarIzin
@@ -82,6 +135,71 @@ final class KelolaOrganisasi
         }
 
         return $this->tersedia;
+    }
+
+    /**
+     * Apakah tabel sudah memuat kolom 1.1 (masa berlaku, penangguhan) dan tabel undangan. Sebelum "php dapur pasang"
+     * dijalankan, organisasi tetap berjalan seperti 1.0: semua anggota aktif dianggap berlaku.
+     *
+     * Dibaca dari daftar kolom, bukan dengan mencoba kueri, agar aman dipanggil di tengah transaksi modul lain.
+     */
+    public function lengkap(): bool
+    {
+        if ($this->lengkap === null) {
+            try {
+                $kolom         = $this->kolomAnggota();
+                $this->lengkap = in_array('ditangguhkan_pada', $kolom, true) && in_array('berakhir', $kolom, true);
+            } catch (Throwable) {
+                $this->lengkap = false;
+            }
+        }
+
+        return $this->lengkap;
+    }
+
+    /**
+     * Nama kolom tabel anggota.
+     *
+     * Pemeriksaan ini berjalan di setiap halaman, jadi harus murah. Di PostgreSQL daftar kolom dibaca langsung dari
+     * katalog (sekitar 5 milidetik pada sambungan baru); lewat information_schema, yang dipakai pembaca metadata
+     * laminas-db, butuh 25 sampai 35 milidetik. Tabel yang belum ada menghasilkan daftar kosong, bukan galat.
+     *
+     * @return list<string>
+     */
+    private function kolomAnggota(): array
+    {
+        if ($this->db->getPlatform()->getName() !== 'PostgreSQL') {
+            return Factory::createSourceFromAdapter($this->db)->getColumnNames($this->t->anggota);
+        }
+
+        return array_map(
+            static fn (array $b): string => (string) $b['attname'],
+            $this->baris(
+                'SELECT attname FROM pg_attribute WHERE attrelid = to_regclass(?) AND attnum > 0 AND NOT attisdropped',
+                [$this->q($this->t->anggota)],
+            ),
+        );
+    }
+
+    /** Jam sekarang (UTC). */
+    public function kini(): DateTimeImmutable
+    {
+        $kini = $this->jam !== null ? ($this->jam)() : new DateTimeImmutable('now');
+        assert($kini instanceof DateTimeImmutable);
+
+        return $kini->setTimezone(new DateTimeZone('UTC'));
+    }
+
+    /** Tanggal hari ini menurut zona waktu website, 'Y-m-d'. */
+    public function hariIni(): string
+    {
+        return $this->kini()->setTimezone($this->zona)->format('Y-m-d');
+    }
+
+    /** Tanggal sekian hari dari hari ini menurut zona waktu website, 'Y-m-d'. */
+    public function hariKe(int $hari): string
+    {
+        return $this->kini()->setTimezone($this->zona)->modify(sprintf('%+d days', $hari))->format('Y-m-d');
     }
 
     public static function kode(): string
@@ -120,7 +238,7 @@ final class KelolaOrganisasi
         $id   = $this->transaksiDb(function () use ($lingkup, $nama, $namaSingkat, $inisial, $adminId, $pelakuId, $ip, $kode): int {
             $this->jalankan(
                 'INSERT INTO ' . $this->q($this->t->organisasi) . ' (kode, lingkup, nama, nama_singkat, inisial, aktif, dibuat_oleh, dibuat_pada) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-                [$kode, $lingkup, $nama, $namaSingkat === '' ? null : $namaSingkat, $inisial === '' ? null : $inisial, $pelakuId, self::sekarang()],
+                [$kode, $lingkup, $nama, $namaSingkat === '' ? null : $namaSingkat, $inisial === '' ? null : $inisial, $pelakuId, $this->sekarang()],
             );
             $id = IdBaru::dari($this->db);
             $this->catat($id, self::BUAT, $pelakuId, null, $nama, $ip);
@@ -202,7 +320,7 @@ final class KelolaOrganisasi
     }
 
     /**
-     * Organisasi aktif tempat user menjadi anggota aktif di lingkup ini, urut nama.
+     * Organisasi aktif tempat keanggotaan user masih berlaku di lingkup ini, urut nama.
      *
      * @return list<array{organisasi: Organisasi, peran: string}>
      */
@@ -210,139 +328,277 @@ final class KelolaOrganisasi
     {
         $o = $this->q($this->t->organisasi);
         $a = $this->q($this->t->anggota);
+        [$syarat, $nilai] = $this->syaratBerlaku('a');
 
         return array_map(static fn (array $b): array => ['organisasi' => Organisasi::dariBaris($b), 'peran' => (string) $b['peran_anggota']], $this->baris(
             "SELECT o.*, a.peran AS peran_anggota FROM {$o} o JOIN {$a} a ON a.organisasi_id = o.id"
-            . ' WHERE a.user_id = ? AND a.aktif = 1 AND o.aktif = 1 AND o.lingkup = ? ORDER BY LOWER(o.nama)',
-            [$userId, $lingkup],
+            . " WHERE a.user_id = ? AND {$syarat} AND o.aktif = 1 AND o.lingkup = ? ORDER BY LOWER(o.nama)",
+            [$userId, ...$nilai, $lingkup],
+        ));
+    }
+
+    /**
+     * Organisasi aktif tempat user terdaftar tetapi keanggotaannya sedang tidak berlaku (ditangguhkan atau sudah
+     * berakhir), agar ia tahu kenapa organisasinya tidak bisa dipakai.
+     *
+     * @return list<array{organisasi: Organisasi, status: string, berakhir: ?string}>
+     */
+    public function tidakBerlaku(int $userId, string $lingkup): array
+    {
+        if (! $this->lengkap()) {
+            return [];
+        }
+        $o = $this->q($this->t->organisasi);
+        $a = $this->q($this->t->anggota);
+
+        return array_map(fn (array $b): array => [
+            'organisasi' => Organisasi::dariBaris($b),
+            'status'     => $b['tangguh_anggota'] !== null ? self::STATUS_TANGGUH : self::STATUS_BERAKHIR,
+            'berakhir'   => self::tanggal($b['berakhir_anggota']),
+        ], $this->baris(
+            "SELECT o.*, a.berakhir AS berakhir_anggota, a.ditangguhkan_pada AS tangguh_anggota FROM {$o} o JOIN {$a} a ON a.organisasi_id = o.id"
+            . ' WHERE a.user_id = ? AND a.aktif = 1 AND o.aktif = 1 AND o.lingkup = ?'
+            . ' AND (a.ditangguhkan_pada IS NOT NULL OR (a.berakhir IS NOT NULL AND a.berakhir < ?)) ORDER BY LOWER(o.nama)',
+            [$userId, $lingkup, $this->hariIni()],
         ));
     }
 
     // ---------------------------------------------------------------- anggota
 
     /**
-     * Keanggotaan satu user di satu organisasi (aktif maupun tidak), beserta peran modulnya.
+     * Keanggotaan satu user di satu organisasi (juga yang sudah dikeluarkan), beserta peran modulnya.
      *
-     * @return array{id: int, peran: string, aktif: bool, peran_modul: list<string>}|null
+     * - aktif: belum dikeluarkan;
+     * - berlaku: aktif, tidak ditangguhkan, dan belum berakhir (hanya keanggotaan berlaku yang memberi hak);
+     * - peran_modul: peran modul yang sedang berlaku; peran_rinci: semua peran modul yang diberikan, dengan tanggal
+     *   berakhirnya.
+     *
+     * @return array{id: int, peran: string, aktif: bool, berakhir: ?string, ditangguhkan: bool, status: string, berlaku: bool, peran_modul: list<string>, peran_rinci: array<string, array{berakhir: ?string, berlaku: bool}>}|null
      */
     public function keanggotaan(int $organisasiId, int $userId): ?array
     {
-        $b = $this->baris('SELECT id, peran, aktif FROM ' . $this->q($this->t->anggota) . ' WHERE organisasi_id = ? AND user_id = ?', [$organisasiId, $userId]);
+        $kolom = $this->lengkap() ? 'id, peran, aktif, berakhir, ditangguhkan_pada' : 'id, peran, aktif';
+        $b     = $this->baris("SELECT {$kolom} FROM " . $this->q($this->t->anggota) . ' WHERE organisasi_id = ? AND user_id = ?', [$organisasiId, $userId]);
         if ($b === []) {
             return null;
         }
 
-        return [
-            'id'          => (int) $b[0]['id'],
-            'peran'       => (string) $b[0]['peran'],
-            'aktif'       => (int) $b[0]['aktif'] === 1,
-            'peran_modul' => $this->peranModul((int) $b[0]['id']),
-        ];
+        $id    = (int) $b[0]['id'];
+        $rinci = $this->peranRinci([$id])[$id] ?? [];
+
+        return $this->susun($b[0], $rinci);
     }
 
     /**
-     * Anggota aktif satu organisasi, admin dulu lalu urut nama.
+     * Anggota terdaftar satu organisasi (belum dikeluarkan), admin dulu lalu urut nama. Yang ditangguhkan atau sudah
+     * berakhir ikut tampil dengan statusnya.
      *
-     * @return list<array{user_id: int, kode: ?string, nama: string, email: string, peran: string, peran_modul: list<string>, sejak: string, akun_aktif: bool}>
+     * @return list<array{user_id: int, kode: ?string, nama: string, email: string, peran: string, berakhir: ?string, ditangguhkan: bool, status: string, berlaku: bool, peran_modul: list<string>, peran_rinci: array<string, array{berakhir: ?string, berlaku: bool}>, sejak: string, akun_aktif: bool}>
      */
     public function anggota(int $organisasiId): array
     {
-        $a = $this->q($this->t->anggota);
-        $u = $this->q($this->t->user);
+        $a     = $this->q($this->t->anggota);
+        $u     = $this->q($this->t->user);
+        $o     = $this->q($this->t->organisasi);
+        $ak    = $this->q($this->t->userAkses);
+        $e     = $this->q($this->t->userEmail);
+        $masa  = $this->lengkap() ? ', a.berakhir, a.ditangguhkan_pada' : '';
+        // Email yang tampil adalah email yang dipilih user untuk website ini (bila ada), bukan selalu email utamanya:
+        // email pribadi tidak perlu terlihat rekan satu organisasi.
         $baris = $this->baris(
-            "SELECT a.id, a.user_id, a.peran, a.dibuat_pada, u.kode, u.nama, u.email, u.aktif AS akun_aktif FROM {$a} a JOIN {$u} u ON u.id = a.user_id"
+            "SELECT a.id, a.user_id, a.peran, a.aktif, a.dibuat_pada{$masa}, u.kode, u.nama, COALESCE(e.email, u.email) AS email, u.aktif AS akun_aktif"
+            . " FROM {$a} a JOIN {$u} u ON u.id = a.user_id JOIN {$o} o ON o.id = a.organisasi_id"
+            . " LEFT JOIN {$ak} ak ON ak.user_id = u.id AND ak.lingkup = o.lingkup LEFT JOIN {$e} e ON e.id = ak.email_id AND e.user_id = u.id"
             . " WHERE a.organisasi_id = ? AND a.aktif = 1 ORDER BY CASE WHEN a.peran = 'admin' THEN 0 ELSE 1 END, LOWER(u.nama)",
             [$organisasiId],
         );
 
         // Peran modul semua anggota diambil sekaligus.
-        $peran = [];
-        if ($baris !== []) {
-            $id = array_map(static fn (array $b): int => (int) $b['id'], $baris);
-            foreach ($this->baris(
-                'SELECT anggota_id, peran FROM ' . $this->q($this->t->peran) . ' WHERE anggota_id IN (' . implode(', ', array_fill(0, count($id), '?')) . ') ORDER BY peran',
-                $id,
-            ) as $p) {
-                $peran[(int) $p['anggota_id']][] = (string) $p['peran'];
-            }
-        }
+        $peran = $this->peranRinci(array_map(static fn (array $b): int => (int) $b['id'], $baris));
 
-        return array_map(static fn (array $b): array => [
-            'user_id'     => (int) $b['user_id'],
-            'kode'        => isset($b['kode']) && $b['kode'] !== '' ? (string) $b['kode'] : null,
-            'nama'        => (string) $b['nama'],
-            'email'       => (string) $b['email'],
-            'peran'       => (string) $b['peran'],
-            'peran_modul' => $peran[(int) $b['id']] ?? [],
-            'sejak'       => (string) $b['dibuat_pada'],
-            'akun_aktif'  => (int) $b['akun_aktif'] === 1,
-        ], $baris);
+        return array_map(function (array $b) use ($peran): array {
+            $k = $this->susun($b, $peran[(int) $b['id']] ?? []);
+            unset($k['id'], $k['aktif']);
+
+            return [
+                'user_id'    => (int) $b['user_id'],
+                'kode'       => isset($b['kode']) && $b['kode'] !== '' ? (string) $b['kode'] : null,
+                'nama'       => (string) $b['nama'],
+                'email'      => (string) $b['email'],
+                'sejak'      => (string) $b['dibuat_pada'],
+                'akun_aktif' => (int) $b['akun_aktif'] === 1,
+            ] + $k;
+        }, $baris);
     }
 
-    /** @throws GagalOrganisasi */
-    public function tambahAnggota(Organisasi $o, int $userId, string $peran, ?int $pelakuId, string $ip = ''): void
+    /**
+     * Menjadikan user anggota langsung, tanpa undangan (admin pertama, atau admin website yang menambahkan dirinya).
+     * Orang lain diundang lewat KelolaUndangan dan baru menjadi anggota setelah menerima.
+     *
+     * @param list<string> $peranModul
+     * @throws GagalOrganisasi
+     */
+    public function tambahAnggota(Organisasi $o, int $userId, string $peran, ?int $pelakuId, string $ip = '', ?string $berakhir = null, array $peranModul = []): void
     {
         self::periksaPeran($peran);
-        $ada = $this->keanggotaan($o->id, $userId);
+        $berakhir = $this->periksaTanggal($berakhir);
+        $ada      = $this->keanggotaan($o->id, $userId);
         if ($ada !== null && $ada['aktif']) {
             throw new GagalOrganisasi('User ini sudah menjadi anggota.');
         }
 
-        if ($ada !== null) {
-            // Pernah menjadi anggota: diaktifkan lagi tanpa peran modul lama.
-            $this->transaksiDb(function () use ($ada, $peran): void {
-                $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET aktif = 1, peran = ?, dibuat_pada = ? WHERE id = ?', [$peran, self::sekarang(), $ada['id']]);
+        $this->transaksiDb(fn () => $this->daftarkan($o, $userId, $peran, $berakhir, $peranModul));
+        $this->catat($o->id, self::TAMBAH, $pelakuId, $userId, self::uraianAnggota($peran, $berakhir, $peranModul), $ip);
+    }
+
+    /**
+     * Mencatat user sebagai anggota (baru, atau yang pernah dikeluarkan diaktifkan lagi tanpa peran modul lamanya),
+     * TANPA catatan riwayat: pemanggil yang mencatat peristiwanya. Peran modul yang tidak terdaftar dilewati.
+     *
+     * @param list<string> $peranModul
+     */
+    public function daftarkan(Organisasi $o, int $userId, string $peran, ?string $berakhir = null, array $peranModul = []): void
+    {
+        self::periksaPeran($peran);
+        $lengkap = $this->lengkap();
+        $ada     = $this->keanggotaan($o->id, $userId);
+
+        $this->transaksiDb(function () use ($o, $userId, $peran, $berakhir, $peranModul, $lengkap, $ada): void {
+            if ($ada !== null) {
+                $this->jalankan(
+                    'UPDATE ' . $this->q($this->t->anggota) . ' SET aktif = 1, peran = ?, dibuat_pada = ?' . ($lengkap ? ', berakhir = ?, ditangguhkan_pada = NULL' : '') . ' WHERE id = ?',
+                    $lengkap ? [$peran, $this->sekarang(), $berakhir, $ada['id']] : [$peran, $this->sekarang(), $ada['id']],
+                );
                 $this->jalankan('DELETE FROM ' . $this->q($this->t->peran) . ' WHERE anggota_id = ?', [$ada['id']]);
-            });
-        } else {
-            $this->sisipAnggota($o->id, $userId, $peran);
-        }
-        $this->catat($o->id, self::TAMBAH, $pelakuId, $userId, "peran {$peran}", $ip);
+                $id = $ada['id'];
+            } else {
+                $this->sisipAnggota($o->id, $userId, $peran, $berakhir);
+                $id = IdBaru::dari($this->db);
+            }
+            foreach (array_values(array_unique($peranModul)) as $p) {
+                if (is_string($p) && $this->izin->adaPeran($p)) {
+                    $this->jalankan('INSERT INTO ' . $this->q($this->t->peran) . ' (anggota_id, peran) VALUES (?, ?)', [$id, $p]);
+                }
+            }
+        });
     }
 
     /** @throws GagalOrganisasi */
     public function ubahPeran(Organisasi $o, int $userId, string $peran, ?int $pelakuId, string $ip = ''): void
     {
         self::periksaPeran($peran);
-        $ada = $this->anggotaAktif($o, $userId);
+        $ada = $this->anggotaTerdaftar($o, $userId);
         if ($ada['peran'] === $peran) {
             return;
         }
-        if ($ada['peran'] === self::PERAN_ADMIN && $this->jumlahAdmin($o->id) <= 1) {
-            throw new GagalOrganisasi('Organisasi harus punya paling sedikit satu admin. Jadikan anggota lain admin lebih dulu.');
-        }
+        $this->jagaAdmin($o, $ada, 'Organisasi harus punya paling sedikit satu admin. Jadikan anggota lain admin lebih dulu.');
 
         $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET peran = ? WHERE id = ?', [$peran, $ada['id']]);
         $this->catat($o->id, self::UBAH_PERAN, $pelakuId, $userId, "{$ada['peran']} -> {$peran}", $ip);
     }
 
     /**
-     * Mengganti seluruh peran modul seorang anggota.
+     * Mengganti seluruh peran modul seorang anggota. Tiap peran boleh diberi tanggal berakhir (hari terakhir berlaku).
      *
-     * @param list<string> $peran
+     * @param list<string>           $peran
+     * @param array<string, ?string> $berakhir peran => 'Y-m-d' (kosong atau tidak disebut = tanpa batas)
      * @throws GagalOrganisasi
      */
-    public function aturPeranModul(Organisasi $o, int $userId, array $peran, ?int $pelakuId, string $ip = ''): void
+    public function aturPeranModul(Organisasi $o, int $userId, array $peran, ?int $pelakuId, string $ip = '', array $berakhir = []): void
     {
-        $ada   = $this->anggotaAktif($o, $userId);
+        $ada   = $this->anggotaTerdaftar($o, $userId);
         $peran = array_values(array_unique($peran));
         sort($peran);
+
+        $baru = [];
         foreach ($peran as $p) {
-            if (! $this->izin->adaPeran($p)) {
-                throw new GagalOrganisasi("Peran {$p} tidak dikenal.");
+            if (! is_string($p) || ! $this->izin->adaPeran($p)) {
+                throw new GagalOrganisasi('Peran ' . (is_string($p) ? $p : '?') . ' tidak dikenal.');
             }
+            $baru[$p] = $this->periksaTanggal($berakhir[$p] ?? null);
         }
-        if ($peran === $ada['peran_modul']) {
+        if (array_filter($baru) !== [] && ! $this->lengkap()) {
+            throw new GagalOrganisasi(self::PESAN_PERLU_PASANG);
+        }
+        $lama = array_map(static fn (array $r): ?string => $r['berakhir'], $ada['peran_rinci']);
+        ksort($lama);
+        ksort($baru);
+        if ($baru === $lama) {
             return;
         }
 
-        $this->transaksiDb(function () use ($ada, $peran): void {
+        $lengkap = $this->lengkap();
+        $this->transaksiDb(function () use ($ada, $baru, $lengkap): void {
             $this->jalankan('DELETE FROM ' . $this->q($this->t->peran) . ' WHERE anggota_id = ?', [$ada['id']]);
-            foreach ($peran as $p) {
-                $this->jalankan('INSERT INTO ' . $this->q($this->t->peran) . ' (anggota_id, peran) VALUES (?, ?)', [$ada['id'], $p]);
+            foreach ($baru as $p => $sampai) {
+                $lengkap
+                    ? $this->jalankan('INSERT INTO ' . $this->q($this->t->peran) . ' (anggota_id, peran, berakhir) VALUES (?, ?, ?)', [$ada['id'], $p, $sampai])
+                    : $this->jalankan('INSERT INTO ' . $this->q($this->t->peran) . ' (anggota_id, peran) VALUES (?, ?)', [$ada['id'], $p]);
             }
         });
-        $this->catat($o->id, self::PERAN_MODUL, $pelakuId, $userId, $peran === [] ? '(tanpa peran modul)' : implode(', ', $peran), $ip);
+
+        $uraian = [];
+        foreach ($baru as $p => $sampai) {
+            $uraian[] = $p . ($sampai !== null ? " (sampai {$sampai})" : '');
+        }
+        $this->catat($o->id, self::PERAN_MODUL, $pelakuId, $userId, $uraian === [] ? '(tanpa peran modul)' : implode(', ', $uraian), $ip);
+    }
+
+    /**
+     * Mengatur hari terakhir keanggotaan berlaku ('Y-m-d'), atau null untuk tanpa batas. Sesudah hari itu hak anggota
+     * berhenti sendiri; ia tetap terdaftar dan bisa diperpanjang.
+     *
+     * @throws GagalOrganisasi
+     */
+    public function aturMasaBerlaku(Organisasi $o, int $userId, ?string $berakhir, ?int $pelakuId, string $ip = ''): void
+    {
+        $this->wajibLengkap();
+        $berakhir = $this->periksaTanggal($berakhir);
+        $ada      = $this->anggotaTerdaftar($o, $userId);
+        if ($ada['berakhir'] === $berakhir) {
+            return;
+        }
+        if ($berakhir !== null) {
+            $this->jagaAdmin($o, $ada, 'Admin terakhir tidak bisa diberi tanggal berakhir. Jadikan anggota lain admin lebih dulu.');
+        }
+
+        $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET berakhir = ? WHERE id = ?', [$berakhir, $ada['id']]);
+        $this->catat($o->id, self::MASA_BERLAKU, $pelakuId, $userId, $berakhir === null ? 'tanpa batas' : "sampai {$berakhir}", $ip);
+    }
+
+    /**
+     * Menangguhkan anggota: haknya berhenti, peran dan peran modulnya tetap tersimpan sampai diaktifkan lagi.
+     *
+     * @throws GagalOrganisasi
+     */
+    public function tangguhkan(Organisasi $o, int $userId, string $alasan, ?int $pelakuId, string $ip = ''): void
+    {
+        $this->wajibLengkap();
+        $alasan = trim((string) preg_replace('/\s+/u', ' ', $alasan));
+        if (mb_strlen($alasan, 'UTF-8') > self::PANJANG_ALASAN_MAKS) {
+            throw new GagalOrganisasi(sprintf('Alasan paling panjang %d karakter.', self::PANJANG_ALASAN_MAKS));
+        }
+        $ada = $this->anggotaTerdaftar($o, $userId);
+        if ($ada['ditangguhkan']) {
+            return;
+        }
+        $this->jagaAdmin($o, $ada, 'Admin terakhir tidak bisa ditangguhkan. Jadikan anggota lain admin lebih dulu.');
+
+        $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET ditangguhkan_pada = ? WHERE id = ?', [$this->sekarang(), $ada['id']]);
+        $this->catat($o->id, self::TANGGUHKAN, $pelakuId, $userId, $alasan, $ip);
+    }
+
+    /** Mengaktifkan lagi anggota yang ditangguhkan. @throws GagalOrganisasi */
+    public function lanjutkan(Organisasi $o, int $userId, ?int $pelakuId, string $ip = ''): void
+    {
+        $this->wajibLengkap();
+        $ada = $this->anggotaTerdaftar($o, $userId);
+        if (! $ada['ditangguhkan']) {
+            return;
+        }
+
+        $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET ditangguhkan_pada = NULL WHERE id = ?', [$ada['id']]);
+        $this->catat($o->id, self::LANJUTKAN, $pelakuId, $userId, '', $ip);
     }
 
     /**
@@ -352,24 +608,87 @@ final class KelolaOrganisasi
      */
     public function keluarkan(Organisasi $o, int $userId, ?int $pelakuId, string $ip = ''): void
     {
-        $ada = $this->anggotaAktif($o, $userId);
-        if ($ada['peran'] === self::PERAN_ADMIN && $this->jumlahAdmin($o->id) <= 1) {
-            throw new GagalOrganisasi('Admin terakhir tidak bisa dikeluarkan. Jadikan anggota lain admin lebih dulu.');
-        }
+        $ada = $this->anggotaTerdaftar($o, $userId);
+        $this->jagaAdmin($o, $ada, 'Admin terakhir tidak bisa dikeluarkan. Jadikan anggota lain admin lebih dulu.');
 
-        $this->transaksiDb(function () use ($ada): void {
-            $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET aktif = 0 WHERE id = ?', [$ada['id']]);
+        $lengkap = $this->lengkap();
+        $this->transaksiDb(function () use ($ada, $lengkap): void {
+            $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET aktif = 0' . ($lengkap ? ', berakhir = NULL, ditangguhkan_pada = NULL' : '') . ' WHERE id = ?', [$ada['id']]);
             $this->jalankan('DELETE FROM ' . $this->q($this->t->peran) . ' WHERE anggota_id = ?', [$ada['id']]);
         });
         $this->catat($o->id, self::KELUARKAN, $pelakuId, $userId, '', $ip);
     }
 
+    /**
+     * Jumlah admin tetap: aktif, tidak ditangguhkan, dan tanpa tanggal berakhir. Organisasi harus selalu punya paling
+     * sedikit satu.
+     */
     public function jumlahAdmin(int $organisasiId): int
     {
         return (int) $this->baris(
-            'SELECT COUNT(*) AS n FROM ' . $this->q($this->t->anggota) . ' WHERE organisasi_id = ? AND aktif = 1 AND peran = ?',
+            'SELECT COUNT(*) AS n FROM ' . $this->q($this->t->anggota) . ' WHERE organisasi_id = ? AND aktif = 1 AND peran = ?'
+            . ($this->lengkap() ? ' AND ditangguhkan_pada IS NULL AND berakhir IS NULL' : ''),
             [$organisasiId, self::PERAN_ADMIN],
         )[0]['n'];
+    }
+
+    /**
+     * Keanggotaan dan peran modul yang berakhir dalam $hari hari ke depan (termasuk hari ini), untuk diingatkan:
+     * milik user sendiri, dan milik anggota lain di organisasi tempat user menjadi admin yang berlaku.
+     *
+     * @return list<array{jenis: string, organisasi_kode: string, organisasi: string, user_id: int, user_kode: ?string, user: string, peran: ?string, berakhir: string, saya: bool}>
+     *         jenis 'anggota' (keanggotaan) atau 'peran' (satu peran modul)
+     */
+    public function akanBerakhir(int $userId, string $lingkup, int $hari = 7): array
+    {
+        if (! $this->lengkap()) {
+            return [];
+        }
+        $o     = $this->q($this->t->organisasi);
+        $a     = $this->q($this->t->anggota);
+        $p     = $this->q($this->t->peran);
+        $u     = $this->q($this->t->user);
+        $kini  = $this->hariIni();
+        $batas = $this->hariKe(max(0, $hari));
+        // Organisasi tempat user ini admin yang berlaku.
+        $admin = "a.organisasi_id IN (SELECT m.organisasi_id FROM {$a} m WHERE m.user_id = ? AND m.aktif = 1 AND m.peran = 'admin'"
+            . ' AND m.ditangguhkan_pada IS NULL AND (m.berakhir IS NULL OR m.berakhir >= ?))';
+        $dasar = "FROM {$a} a JOIN {$o} o ON o.id = a.organisasi_id JOIN {$u} u ON u.id = a.user_id";
+        $umum  = "o.lingkup = ? AND o.aktif = 1 AND a.aktif = 1 AND a.ditangguhkan_pada IS NULL AND (a.user_id = ? OR {$admin})";
+
+        $hasil = [];
+        $susun = static function (array $b, string $jenis) use ($userId): array {
+            return [
+                'jenis'           => $jenis,
+                'organisasi_kode' => (string) $b['org_kode'],
+                'organisasi'      => (string) $b['org_nama'],
+                'user_id'         => (int) $b['user_id'],
+                'user_kode'       => isset($b['user_kode']) && $b['user_kode'] !== '' ? (string) $b['user_kode'] : null,
+                'user'            => (string) $b['user_nama'],
+                'peran'           => $jenis === 'peran' ? (string) $b['peran_modul'] : null,
+                'berakhir'        => (string) self::tanggal($b['sampai']),
+                'saya'            => (int) $b['user_id'] === $userId,
+            ];
+        };
+        foreach ($this->baris(
+            "SELECT o.kode AS org_kode, o.nama AS org_nama, a.user_id, u.kode AS user_kode, u.nama AS user_nama, a.berakhir AS sampai {$dasar}"
+            . " WHERE {$umum} AND a.berakhir >= ? AND a.berakhir <= ? ORDER BY a.berakhir, LOWER(u.nama)",
+            [$lingkup, $userId, $userId, $kini, $kini, $batas],
+        ) as $b) {
+            $hasil[] = $susun($b, 'anggota');
+        }
+        foreach ($this->baris(
+            "SELECT o.kode AS org_kode, o.nama AS org_nama, a.user_id, u.kode AS user_kode, u.nama AS user_nama, p.peran AS peran_modul, p.berakhir AS sampai"
+            . " {$dasar} JOIN {$p} p ON p.anggota_id = a.id"
+            . " WHERE {$umum} AND (a.berakhir IS NULL OR a.berakhir >= ?) AND a.peran <> 'admin' AND p.berakhir >= ? AND p.berakhir <= ? ORDER BY p.berakhir, LOWER(u.nama), p.peran",
+            [$lingkup, $userId, $userId, $kini, $kini, $kini, $batas],
+        ) as $b) {
+            if ($this->izin->adaPeran((string) $b['peran_modul'])) {
+                $hasil[] = $susun($b, 'peran');
+            }
+        }
+
+        return $hasil;
     }
 
     // ---------------------------------------------------------------- riwayat
@@ -401,8 +720,12 @@ final class KelolaOrganisasi
 
     // ---------------------------------------------------------------- bagian dalam
 
-    /** @return array{id: int, peran: string, aktif: bool, peran_modul: list<string>} */
-    private function anggotaAktif(Organisasi $o, int $userId): array
+    /**
+     * Keanggotaan yang belum dikeluarkan (boleh sedang ditangguhkan atau sudah berakhir: tetap bisa dikelola).
+     *
+     * @return array{id: int, peran: string, aktif: bool, berakhir: ?string, ditangguhkan: bool, status: string, berlaku: bool, peran_modul: list<string>, peran_rinci: array<string, array{berakhir: ?string, berlaku: bool}>}
+     */
+    private function anggotaTerdaftar(Organisasi $o, int $userId): array
     {
         $ada = $this->keanggotaan($o->id, $userId);
         if ($ada === null || ! $ada['aktif']) {
@@ -412,21 +735,145 @@ final class KelolaOrganisasi
         return $ada;
     }
 
-    /** @return list<string> */
-    private function peranModul(int $anggotaId): array
+    /**
+     * Menolak perubahan yang membuat organisasi kehilangan admin tetap terakhirnya.
+     *
+     * @param array{peran: string, ditangguhkan: bool, berakhir: ?string} $ada
+     */
+    private function jagaAdmin(Organisasi $o, array $ada, string $pesan): void
     {
-        return array_map(
-            static fn (array $b): string => (string) $b['peran'],
-            $this->baris('SELECT peran FROM ' . $this->q($this->t->peran) . ' WHERE anggota_id = ? ORDER BY peran', [$anggotaId]),
-        );
+        $tetap = $ada['peran'] === self::PERAN_ADMIN && ! $ada['ditangguhkan'] && $ada['berakhir'] === null;
+        if ($tetap && $this->jumlahAdmin($o->id) <= 1) {
+            throw new GagalOrganisasi($pesan);
+        }
     }
 
-    private function sisipAnggota(int $organisasiId, int $userId, string $peran): void
+    private function wajibLengkap(): void
     {
-        $this->jalankan(
-            'INSERT INTO ' . $this->q($this->t->anggota) . ' (organisasi_id, user_id, peran, aktif, dibuat_pada) VALUES (?, ?, ?, 1, ?)',
-            [$organisasiId, $userId, $peran, self::sekarang()],
-        );
+        if (! $this->lengkap()) {
+            throw new GagalOrganisasi(self::PESAN_PERLU_PASANG);
+        }
+    }
+
+    /**
+     * Syarat SQL keanggotaan berlaku untuk tabel anggota beralias $alias, dengan nilai yang harus diikat.
+     *
+     * @return array{0: string, 1: list<string>}
+     */
+    private function syaratBerlaku(string $alias): array
+    {
+        return $this->lengkap()
+            ? ["{$alias}.aktif = 1 AND {$alias}.ditangguhkan_pada IS NULL AND ({$alias}.berakhir IS NULL OR {$alias}.berakhir >= ?)", [$this->hariIni()]]
+            : ["{$alias}.aktif = 1", []];
+    }
+
+    /**
+     * @param array<string, mixed>                                      $b     baris tabel anggota
+     * @param array<string, array{berakhir: ?string, berlaku: bool}> $rinci peran modul anggota ini
+     * @return array{id: int, peran: string, aktif: bool, berakhir: ?string, ditangguhkan: bool, status: string, berlaku: bool, peran_modul: list<string>, peran_rinci: array<string, array{berakhir: ?string, berlaku: bool}>}
+     */
+    private function susun(array $b, array $rinci): array
+    {
+        $aktif    = (int) $b['aktif'] === 1;
+        $berakhir = self::tanggal($b['berakhir'] ?? null);
+        $tangguh  = ($b['ditangguhkan_pada'] ?? null) !== null;
+        $status   = match (true) {
+            ! $aktif                                             => self::STATUS_KELUAR,
+            $tangguh                                             => self::STATUS_TANGGUH,
+            $berakhir !== null && $berakhir < $this->hariIni() => self::STATUS_BERAKHIR,
+            default                                              => self::STATUS_AKTIF,
+        };
+
+        return [
+            'id'           => (int) $b['id'],
+            'peran'        => (string) $b['peran'],
+            'aktif'        => $aktif,
+            'berakhir'     => $berakhir,
+            'ditangguhkan' => $tangguh,
+            'status'       => $status,
+            'berlaku'      => $status === self::STATUS_AKTIF,
+            'peran_modul'  => array_keys(array_filter($rinci, static fn (array $r): bool => $r['berlaku'])),
+            'peran_rinci'  => $rinci,
+        ];
+    }
+
+    /**
+     * Peran modul beberapa anggota sekaligus, urut nama peran.
+     *
+     * @param list<int> $anggotaId
+     * @return array<int, array<string, array{berakhir: ?string, berlaku: bool}>> id anggota => peran => rincian
+     */
+    private function peranRinci(array $anggotaId): array
+    {
+        if ($anggotaId === []) {
+            return [];
+        }
+        $lengkap = $this->lengkap();
+        $kini    = $this->hariIni();
+        $hasil   = [];
+        foreach ($this->baris(
+            'SELECT anggota_id, peran' . ($lengkap ? ', berakhir' : '') . ' FROM ' . $this->q($this->t->peran)
+            . ' WHERE anggota_id IN (' . implode(', ', array_fill(0, count($anggotaId), '?')) . ') ORDER BY peran',
+            $anggotaId,
+        ) as $p) {
+            $sampai = self::tanggal($p['berakhir'] ?? null);
+            $hasil[(int) $p['anggota_id']][(string) $p['peran']] = ['berakhir' => $sampai, 'berlaku' => $sampai === null || $sampai >= $kini];
+        }
+        // Urutan nama peran yang sama di semua database (urutan ORDER BY bergantung pada collation).
+        foreach ($hasil as &$daftar) {
+            ksort($daftar);
+        }
+        unset($daftar);
+
+        return $hasil;
+    }
+
+    private function sisipAnggota(int $organisasiId, int $userId, string $peran, ?string $berakhir = null): void
+    {
+        $this->lengkap()
+            ? $this->jalankan(
+                'INSERT INTO ' . $this->q($this->t->anggota) . ' (organisasi_id, user_id, peran, aktif, dibuat_pada, berakhir) VALUES (?, ?, ?, 1, ?, ?)',
+                [$organisasiId, $userId, $peran, $this->sekarang(), $berakhir],
+            )
+            : $this->jalankan(
+                'INSERT INTO ' . $this->q($this->t->anggota) . ' (organisasi_id, user_id, peran, aktif, dibuat_pada) VALUES (?, ?, ?, 1, ?)',
+                [$organisasiId, $userId, $peran, $this->sekarang()],
+            );
+    }
+
+    /**
+     * Tanggal berakhir yang sah: null (tanpa batas) atau 'Y-m-d' yang belum lewat.
+     *
+     * @throws GagalOrganisasi
+     */
+    public function periksaTanggal(?string $tanggal): ?string
+    {
+        $tanggal = $tanggal === null ? '' : trim($tanggal);
+        if ($tanggal === '') {
+            return null;
+        }
+        $t = DateTimeImmutable::createFromFormat('!Y-m-d', $tanggal);
+        if ($t === false || $t->format('Y-m-d') !== $tanggal) {
+            throw new GagalOrganisasi('Tanggal berakhir tidak sah.');
+        }
+        if ($tanggal < $this->hariIni()) {
+            throw new GagalOrganisasi('Tanggal berakhir tidak boleh sudah lewat.');
+        }
+        if (! $this->lengkap()) {
+            throw new GagalOrganisasi(self::PESAN_PERLU_PASANG);
+        }
+
+        return $tanggal;
+    }
+
+    /**
+     * Uraian singkat untuk riwayat: peran dasar, masa berlaku, dan peran modul.
+     *
+     * @param list<string> $peranModul
+     */
+    public static function uraianAnggota(string $peran, ?string $berakhir, array $peranModul): string
+    {
+        return "peran {$peran}" . ($berakhir !== null ? ", sampai {$berakhir}" : '') . ($peranModul !== [] ? '; ' . implode(', ', $peranModul) : '');
     }
 
     private function organisasiBernama(string $lingkup, string $nama): ?Organisasi
@@ -450,11 +897,12 @@ final class KelolaOrganisasi
         return $b === [] ? null : Organisasi::dariBaris($b[0]);
     }
 
-    private function catat(int $organisasiId, string $peristiwa, ?int $pelakuId, ?int $sasaranId, string $keterangan, string $ip): void
+    /** Menambah satu catatan ke riwayat organisasi. */
+    public function catat(int $organisasiId, string $peristiwa, ?int $pelakuId, ?int $sasaranId, string $keterangan, string $ip): void
     {
         $this->jalankan(
             'INSERT INTO ' . $this->q($this->t->riwayat) . ' (organisasi_id, pelaku_id, sasaran_id, peristiwa, keterangan, ip, waktu) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [$organisasiId, $pelakuId, $sasaranId, $peristiwa, mb_substr($keterangan, 0, 255, 'UTF-8'), substr($ip, 0, 45), self::sekarang()],
+            [$organisasiId, $pelakuId, $sasaranId, $peristiwa, mb_substr($keterangan, 0, 255, 'UTF-8'), substr($ip, 0, 45), $this->sekarang()],
         );
     }
 
@@ -495,52 +943,8 @@ final class KelolaOrganisasi
         }
     }
 
-    private static function sekarang(): string
+    private function sekarang(): string
     {
-        return gmdate('Y-m-d H:i:s');
-    }
-
-    private function q(string $nama): string
-    {
-        return $this->db->getPlatform()->quoteIdentifier($nama);
-    }
-
-    /** @param list<mixed> $nilai */
-    private function jalankan(string $sql, array $nilai = []): void
-    {
-        $this->db->query($sql, $nilai === [] ? Adapter::QUERY_MODE_EXECUTE : $nilai);
-    }
-
-    /**
-     * @param list<mixed> $nilai
-     * @return list<array<string, mixed>>
-     */
-    private function baris(string $sql, array $nilai = []): array
-    {
-        $hasil = [];
-        foreach ($this->db->query($sql, $nilai === [] ? Adapter::QUERY_MODE_EXECUTE : $nilai) as $r) {
-            $hasil[] = is_array($r) ? $r : (array) $r->getArrayCopy();
-        }
-
-        return $hasil;
-    }
-
-    private function transaksiDb(callable $kerja): mixed
-    {
-        $koneksi = $this->db->getDriver()->getConnection();
-        $pdo     = $koneksi->getResource();
-        if (($pdo instanceof \PDO && $pdo->inTransaction()) || $koneksi->inTransaction()) {
-            return $kerja();
-        }
-        $koneksi->beginTransaction();
-        try {
-            $hasil = $kerja();
-            $koneksi->commit();
-
-            return $hasil;
-        } catch (Throwable $e) {
-            $koneksi->rollback();
-            throw $e;
-        }
+        return $this->kini()->format('Y-m-d H:i:s');
     }
 }
