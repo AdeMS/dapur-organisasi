@@ -1,0 +1,21 @@
+<?php
+/**
+ * Email undangan bergabung ke organisasi (HTML), untuk akun yang sudah ada. Dibungkus layout email::layout dari
+ * adems/dapur-email.
+ *
+ * @var string $nama
+ * @var string $organisasi
+ * @var string $pengundang
+ * @var string $peran
+ * @var string $namaWebsite
+ * @var string $tautan
+ * @var string $sampai
+ * @var string|null $berakhir
+ */
+?>
+<p style="margin:0 0 12px;">Halo <?= $this->escapeHtml($this->nama) ?>,</p>
+<p style="margin:0 0 12px;"><?= $this->escapeHtml($this->pengundang) ?> mengundang Anda bergabung ke organisasi <strong><?= $this->escapeHtml($this->organisasi) ?></strong> di <?= $this->escapeHtml($this->namaWebsite) ?> sebagai <strong><?= $this->escapeHtml($this->peran) ?></strong><?= $this->berakhir !== null ? ', berlaku sampai ' . $this->escapeHtml($this->berakhir) : '' ?>.</p>
+<p style="margin:0 0 12px;">Anda belum menjadi anggota. Masuk dengan akun Anda, lalu terima atau tolak undangan ini di halaman Organisasi:</p>
+<p style="margin:20px 0;"><a href="<?= $this->escapeHtmlAttr($this->tautan) ?>" style="display:inline-block;padding:12px 24px;background:#198754;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Lihat undangan</a></p>
+<p style="margin:0 0 12px;font-size:13px;color:#5c6b63;">Undangan bisa dijawab sampai <?= $this->escapeHtml($this->sampai) ?>. Bila tombol tidak berfungsi, salin alamat ini ke browser:<br><span style="word-break:break-all;"><?= $this->escapeHtml($this->tautan) ?></span></p>
+<p style="margin:0;font-size:13px;color:#5c6b63;">Bila Anda tidak mengenal pengirim undangan ini, abaikan saja email ini atau tolak undangannya.</p>
