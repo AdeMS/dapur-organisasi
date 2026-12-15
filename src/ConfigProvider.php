@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace AdeMS\Dapur\Organisasi;
 
+use AdeMS\Dapur\Organisasi\Handler\AksesHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
+use AdeMS\Dapur\Organisasi\Notifikasi\SumberOrganisasi;
 
 /**
  * Organisasi (perusahaan) sebagai modul Dapur. Cantumkan SESUDAH ConfigProvider dashboard pada 'modul' di
@@ -18,6 +20,9 @@ use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
  *
  * Halaman Organisasi didaftarkan ke dashboard lewat 'dashboard' => ['halaman' => ...], jadi wajib login. Modul lain
  * mendaftarkan izin dan perannya di 'organisasi' => ['izin' => ..., 'peran' => ...] (lihat DaftarIzin).
+ *
+ * Undangan yang menunggu jawaban, jawaban atas undangan, dan keanggotaan yang segera berakhir masuk ke lonceng
+ * dashboard lewat 'dashboard' => ['notifikasi' => ...].
  */
 final class ConfigProvider
 {
@@ -29,7 +34,11 @@ final class ConfigProvider
         return [
             'organisasi'   => ['izin' => [], 'peran' => []],
             'dashboard'    => [
+                'notifikasi' => [
+                    ['nama' => 'organisasi.kabar', 'label' => 'Organisasi', 'ikon' => 'buildings', 'kelas' => SumberOrganisasi::class, 'urutan' => 15],
+                ],
                 'halaman' => [
+                    ['rute' => 'organisasi.akses', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}/akses', 'handler' => AksesHandler::class],
                     ['rute' => 'organisasi.detail', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}', 'handler' => OrganisasiDetailHandler::class, 'metode' => ['GET', 'POST']],
                     ['rute' => 'organisasi.daftar', 'jalur' => PabrikLayanan::JALUR, 'handler' => OrganisasiHandler::class, 'metode' => ['GET', 'POST'], 'menu' => $menu],
                 ],
@@ -41,10 +50,14 @@ final class ConfigProvider
                     NamaTabel::class,
                     DaftarIzin::class,
                     KelolaOrganisasi::class,
+                    KelolaUndangan::class,
+                    SuratOrganisasi::class,
+                    SumberOrganisasi::class,
                     Izin::class,
                     OrganisasiAktif::class,
                     OrganisasiHandler::class,
                     OrganisasiDetailHandler::class,
+                    AksesHandler::class,
                 ], PabrikLayanan::class),
             ],
         ];
