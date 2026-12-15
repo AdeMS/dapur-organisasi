@@ -11,8 +11,11 @@ final class NamaTabel
     public readonly string $anggota;
     public readonly string $peran;
     public readonly string $riwayat;
-    /** Tabel akun dari adems/dapur-user. */
+    public readonly string $undangan;
+    /** Tabel akun dari adems/dapur-user, beserta akses per website dan email-emailnya. */
     public readonly string $user;
+    public readonly string $userAkses;
+    public readonly string $userEmail;
 
     public function __construct(public readonly string $awalan = '')
     {
@@ -20,6 +23,9 @@ final class NamaTabel
         $this->anggota    = $awalan . 'organisasi_anggota';
         $this->peran      = $awalan . 'organisasi_peran';
         $this->riwayat    = $awalan . 'organisasi_riwayat';
+        $this->undangan   = $awalan . 'organisasi_undangan';
         $this->user       = $awalan . 'user';
+        $this->userAkses  = $awalan . 'user_akses';
+        $this->userEmail  = $awalan . 'user_email';
     }
 }
