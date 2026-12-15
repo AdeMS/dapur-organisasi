@@ -15,10 +15,15 @@ use AdeMS\Dapur\Database\SkemaModul;
  * - organisasi_anggota: user anggota organisasi beserta peran dasarnya ('admin' mengelola anggota, 'anggota');
  * - organisasi_peran: peran modul yang diberikan ke anggota (mis. 'kabel.teknisi'); arti tiap peran (izinnya) ditulis
  *   modul di konfigurasi, bukan di database;
- * - organisasi_riwayat: perubahan organisasi, anggota, dan peran (siapa, kapan, apa).
+ * - organisasi_riwayat: perubahan organisasi, anggota, dan peran (siapa, kapan, apa);
+ * - organisasi_undangan: undangan menjadi anggota yang menunggu jawaban orang yang diundang (terima atau tolak),
+ *   beserta peran dan masa berlaku yang akan diberikan.
  *
  * Satu user boleh menjadi anggota beberapa organisasi. Nama organisasi punya dua bentuk pendek yang boleh kosong:
  * nama singkat (mis. Asianet) dan inisial (mis. AMT).
+ *
+ * Keanggotaan dan tiap peran modul boleh punya tanggal berakhir (kolom berakhir, hari terakhir berlaku), dan anggota
+ * bisa ditangguhkan (kolom ditangguhkan_pada) tanpa kehilangan perannya.
  */
 final class OrganisasiSkema implements SkemaModul
 {
@@ -69,6 +74,8 @@ final class OrganisasiSkema implements SkemaModul
                 peran VARCHAR(20) NOT NULL DEFAULT 'anggota',
                 aktif SMALLINT NOT NULL DEFAULT 1,
                 dibuat_pada DATETIME NOT NULL,
+                berakhir DATE NULL,
+                ditangguhkan_pada DATETIME NULL,
                 CONSTRAINT {$q($t->anggota . '_unik')} UNIQUE (organisasi_id, user_id),
                 CONSTRAINT {$q($t->anggota . '_organisasi_fk')} FOREIGN KEY (organisasi_id) REFERENCES {$q($t->organisasi)} (id) ON DELETE CASCADE,
                 CONSTRAINT {$q($t->anggota . '_user_fk')} FOREIGN KEY (user_id) REFERENCES {$q($t->user)} (id) ON DELETE CASCADE
@@ -76,6 +83,7 @@ final class OrganisasiSkema implements SkemaModul
             $t->peran => "CREATE TABLE {$q($t->peran)} (
                 anggota_id {$ref} NOT NULL,
                 peran VARCHAR(100) NOT NULL,
+                berakhir DATE NULL,
                 PRIMARY KEY (anggota_id, peran),
                 CONSTRAINT {$q($t->peran . '_anggota_fk')} FOREIGN KEY (anggota_id) REFERENCES {$q($t->anggota)} (id) ON DELETE CASCADE
             ){$akhir}",
@@ -92,6 +100,26 @@ final class OrganisasiSkema implements SkemaModul
                 CONSTRAINT {$q($t->riwayat . '_pelaku_fk')} FOREIGN KEY (pelaku_id) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL,
                 CONSTRAINT {$q($t->riwayat . '_sasaran_fk')} FOREIGN KEY (sasaran_id) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL
             ){$akhir}",
+            $t->undangan => "CREATE TABLE {$q($t->undangan)} (
+                id {$id},
+                kode CHAR(22) NOT NULL,
+                organisasi_id {$ref} NOT NULL,
+                user_id {$ref} NOT NULL,
+                email VARCHAR(254) NOT NULL,
+                peran VARCHAR(20) NOT NULL DEFAULT 'anggota',
+                peran_modul VARCHAR(2000) NULL,
+                berakhir DATE NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'menunggu',
+                akun_baru SMALLINT NOT NULL DEFAULT 0,
+                pengundang_id {$ref} NULL,
+                dibuat_pada DATETIME NOT NULL,
+                kedaluwarsa_pada DATETIME NOT NULL,
+                diputuskan_pada DATETIME NULL,
+                CONSTRAINT {$q($t->undangan . '_kode_unik')} UNIQUE (kode),
+                CONSTRAINT {$q($t->undangan . '_organisasi_fk')} FOREIGN KEY (organisasi_id) REFERENCES {$q($t->organisasi)} (id) ON DELETE CASCADE,
+                CONSTRAINT {$q($t->undangan . '_user_fk')} FOREIGN KEY (user_id) REFERENCES {$q($t->user)} (id) ON DELETE CASCADE,
+                CONSTRAINT {$q($t->undangan . '_pengundang_fk')} FOREIGN KEY (pengundang_id) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL
+            ){$akhir}",
         ]);
     }
 
@@ -99,8 +127,13 @@ final class OrganisasiSkema implements SkemaModul
     {
         $t = new NamaTabel($k->awalan);
 
-        // Inisial organisasi (mis. AMT), boleh kosong; datang sesudah tabel organisasi pertama kali dibuat di tes.
-        return [$t->organisasi => ['inisial' => $k->kolomSql('VARCHAR(10) NULL')]];
+        return [
+            // Inisial organisasi (mis. AMT), boleh kosong; datang sesudah tabel organisasi pertama kali dibuat di tes.
+            $t->organisasi => ['inisial' => $k->kolomSql('VARCHAR(10) NULL')],
+            // 1.1: masa berlaku keanggotaan dan peran modul (hari terakhir berlaku), dan penangguhan anggota.
+            $t->anggota    => ['berakhir' => $k->kolomSql('DATE NULL'), 'ditangguhkan_pada' => $k->kolomSql('DATETIME NULL')],
+            $t->peran      => ['berakhir' => $k->kolomSql('DATE NULL')],
+        ];
     }
 
     public function indeks(KonteksSkema $k): array
@@ -112,6 +145,8 @@ final class OrganisasiSkema implements SkemaModul
             $t->organisasi . '_lingkup_idx' => $i($t->organisasi . '_lingkup_idx', $t->organisasi, 'lingkup'),
             $t->anggota . '_user_idx'       => $i($t->anggota . '_user_idx', $t->anggota, 'user_id'),
             $t->riwayat . '_waktu_idx'      => $i($t->riwayat . '_waktu_idx', $t->riwayat, 'organisasi_id, waktu'),
+            $t->undangan . '_user_idx'      => $i($t->undangan . '_user_idx', $t->undangan, 'user_id, status'),
+            $t->undangan . '_organisasi_idx' => $i($t->undangan . '_organisasi_idx', $t->undangan, 'organisasi_id, status'),
         ];
     }
 
