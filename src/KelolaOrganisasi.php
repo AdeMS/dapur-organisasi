@@ -406,7 +406,8 @@ final class KelolaOrganisasi
         // Email yang tampil adalah email yang dipilih user untuk website ini (bila ada), bukan selalu email utamanya:
         // email pribadi tidak perlu terlihat rekan satu organisasi.
         $baris = $this->baris(
-            "SELECT a.id, a.user_id, a.peran, a.aktif, a.dibuat_pada{$masa}, u.kode, u.nama, COALESCE(e.email, u.email) AS email, u.aktif AS akun_aktif"
+            "SELECT a.id, a.user_id, a.peran, a.aktif, a.dibuat_pada{$masa}, u.kode, u.nama, COALESCE(e.email, u.email) AS email, u.aktif AS akun_aktif,"
+            . " ak.user_id AS punya_akses, o.lingkup"
             . " FROM {$a} a JOIN {$u} u ON u.id = a.user_id JOIN {$o} o ON o.id = a.organisasi_id"
             . " LEFT JOIN {$ak} ak ON ak.user_id = u.id AND ak.lingkup = o.lingkup LEFT JOIN {$e} e ON e.id = ak.email_id AND e.user_id = u.id"
             . " WHERE a.organisasi_id = ? AND a.aktif = 1 ORDER BY CASE WHEN a.peran = 'admin' THEN 0 ELSE 1 END, LOWER(u.nama)",
@@ -414,9 +415,11 @@ final class KelolaOrganisasi
         );
 
         // Peran modul semua anggota diambil sekaligus.
-        $peran = $this->peranRinci(array_map(static fn (array $b): int => (int) $b['id'], $baris));
+        $peran  = $this->peranRinci(array_map(static fn (array $b): int => (int) $b['id'], $baris));
+        $khusus = $this->emailTanpaAkses($baris);
 
-        return array_map(function (array $b) use ($peran): array {
+        return array_map(function (array $b) use ($peran, $khusus): array {
+            $b['email'] = $khusus[(int) $b['user_id']] ?? $b['email'];
             $k = $this->susun($b, $peran[(int) $b['id']] ?? []);
             unset($k['id'], $k['aktif']);
 
@@ -429,6 +432,56 @@ final class KelolaOrganisasi
                 'akun_aktif' => (int) $b['akun_aktif'] === 1,
             ] + $k;
         }, $baris);
+    }
+
+    /**
+     * Email pilihan anggota yang tidak punya baris akses ke website ini (admin super): dapur-user menyimpannya di
+     * pengaturan akun dengan kunci "user.email.<lingkup>", berisi nomor email milik akun itu.
+     *
+     * @param list<array<string, mixed>> $baris baris anggota dengan user_id, punya_akses, lingkup
+     * @return array<int, string> user_id => email
+     */
+    private function emailTanpaAkses(array $baris): array
+    {
+        $tanpa = array_values(array_filter($baris, static fn (array $b): bool => ($b['punya_akses'] ?? null) === null));
+        if ($tanpa === []) {
+            return [];
+        }
+        $id   = array_map(static fn (array $b): int => (int) $b['user_id'], $tanpa);
+        $isi  = implode(', ', array_fill(0, count($id), '?'));
+        $p    = $this->q($this->t->userPengaturan);
+        $e    = $this->q($this->t->userEmail);
+        try {
+            $atur = $this->baris(
+                "SELECT user_id, nilai FROM {$p} WHERE kunci = ? AND user_id IN ({$isi})",
+                [substr('user.email.' . (string) $tanpa[0]['lingkup'], 0, 190), ...$id],
+            );
+            $pilih = [];
+            foreach ($atur as $b) {
+                if ((int) $b['nilai'] > 0) {
+                    $pilih[(int) $b['user_id']] = (int) $b['nilai'];
+                }
+            }
+            if ($pilih === []) {
+                return [];
+            }
+            $email = $this->baris(
+                "SELECT id, user_id, email FROM {$e} WHERE id IN (" . implode(', ', array_fill(0, count($pilih), '?')) . ')',
+                array_values($pilih),
+            );
+        } catch (Throwable) {
+            return []; // dapur-user lama: tabel pengaturan atau email belum ada
+        }
+
+        $hasil = [];
+        foreach ($email as $b) {
+            // Hanya email yang memang milik akun itu.
+            if (($pilih[(int) $b['user_id']] ?? 0) === (int) $b['id']) {
+                $hasil[(int) $b['user_id']] = (string) $b['email'];
+            }
+        }
+
+        return $hasil;
     }
 
     /**
