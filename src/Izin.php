@@ -38,8 +38,9 @@ final class Izin
         $hasil = [];
         $a     = $organisasi->aktif ? $this->kelola->keanggotaan($organisasi->id, $userId) : null;
         if ($a !== null && $a['berlaku']) {
-            $daftar = $this->kelola->daftarIzin();
-            $hasil  = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN ? array_keys($daftar->izin) : $daftar->izinDari($a['peran_modul']);
+            $hasil = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN
+                ? array_keys($this->kelola->daftarIzin()->izin)
+                : $this->kelola->daftarIzinUntuk($organisasi->id, $a['peran_modul'])->izinDari($a['peran_modul']);
         }
 
         return $this->simpanan[$kunci] = $hasil;
