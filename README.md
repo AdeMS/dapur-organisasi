@@ -201,6 +201,17 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 
 Akun yang dihapus otomatis keluar dari semua organisasinya.
 
+## Memperbarui dari 1.1 ke 1.2
+
+Butuh `adems/dapur-user` ^2.15. Tidak ada perubahan tabel. Bila dua akun digabungkan (Gabungkan akun di dapur-user),
+keanggotaan organisasi dan undangan akun yang ditutup kini pindah ke akun yang dipertahankan. Bila keduanya anggota
+organisasi yang sama:
+
+- peran yang lebih rendah dipakai, kecuali organisasi itu akan kehilangan admin tetap terakhirnya;
+- penangguhan di salah satu akun tetap berlaku, dan tanggal berakhir yang lebih dekat dipakai;
+- peran modul keduanya disatukan;
+- keanggotaan yang sudah dikeluarkan tidak dihitung.
+
 ## Memperbarui dari 1.0 ke 1.1
 
 1. Naikkan versinya di `composer.local.json` menjadi `"adems/dapur-organisasi": "^1.1"`, lalu `composer update`.
