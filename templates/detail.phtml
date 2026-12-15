@@ -20,6 +20,7 @@
  * @var string $alamat
  * @var string $alamatDetail
  * @var string $alamatAkses
+ * @var string $alamatPeran         halaman peran bawaan dan peran buatan
  * @var string|null $kodeAktif
  * @var string $formEmail
  * @var string $formNama
@@ -91,6 +92,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
             </div>
             <?= $o->aktif ? '' : '<span class="badge text-bg-secondary">Nonaktif</span>' ?>
 <?php if ($kelola) : ?>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatPeran) ?>"><i class="bi bi-person-badge me-1"></i>Peran</a>
             <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatAkses) ?>"><i class="bi bi-shield-check me-1"></i>Siapa boleh apa</a>
             <button class="btn btn-sm btn-outline-success" type="button" data-bs-toggle="collapse" data-bs-target="#orgUbah" aria-expanded="false"><i class="bi bi-pencil me-1"></i>Ubah</button>
 <?php endif ?>
@@ -285,7 +287,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                     <div class="col-md-8" id="anggotaModul">
                         <div class="form-label">Peran modul</div>
 <?php foreach ($this->peranModul as $modul => $daftar) : ?>
-<?php foreach ($daftar as $nama => $p) : $id = 'undang-' . preg_replace('/[^a-z0-9]/', '-', $nama); ?>
+<?php foreach ($daftar as $nama => $p) : $id = 'undang-' . preg_replace('/[^A-Za-z0-9]/', '-', $nama); ?>
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>"<?= in_array($nama, $this->formModul, true) ? ' checked' : '' ?>>
                             <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml(($modul !== 'Lainnya' ? $modul . ': ' : '') . $p['label']) ?>
@@ -296,7 +298,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                         </div>
 <?php endforeach ?>
 <?php endforeach ?>
-                        <div class="form-text" id="anggotaModulAdmin" hidden>Admin organisasi memiliki semua izin, jadi tidak perlu peran modul.</div>
+                        <div class="form-text" id="anggotaModulAdmin" hidden>Admin Organisasi memiliki semua izin, jadi tidak perlu peran modul.</div>
                     </div>
 <?php endif ?>
                     <div class="<?= $adaModul ? 'col-md-4' : 'col-md-5' ?>">
@@ -355,7 +357,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                 <div class="modal-body">
 <?php foreach ($this->peranModul as $modul => $daftar) : ?>
                     <div class="fw-semibold small text-uppercase text-body-secondary mt-2 mb-1"><?= $this->escapeHtml($modul) ?></div>
-<?php foreach ($daftar as $nama => $p) : $id = 'peran-' . preg_replace('/[^a-z0-9]/', '-', $nama); ?>
+<?php foreach ($daftar as $nama => $p) : $id = 'peran-' . preg_replace('/[^A-Za-z0-9]/', '-', $nama); ?>
                     <div class="d-flex align-items-start gap-2 mb-2" data-org-baris="<?= $this->escapeHtmlAttr($nama) ?>">
                         <div class="form-check flex-grow-1">
                             <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>">
