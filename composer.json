@@ -1,6 +1,6 @@
 {
     "name": "adems/dapur-organisasi",
-    "description": "Modul organisasi untuk Dapur AdeMS: perusahaan, anggota, perusahaan aktif, serta izin dan peran per modul",
+    "description": "Modul organisasi untuk Dapur AdeMS: perusahaan, anggota lewat undangan, masa berlaku dan penangguhan, organisasi aktif, serta izin dan peran per modul",
     "type": "library",
     "license": "BSD-3-Clause",
     "keywords": [
@@ -33,6 +33,7 @@
         "php": "~8.2.0 || ~8.3.0 || ~8.4.0 || ~8.5.0",
         "adems/dapur-dashboard": "^2.16",
         "adems/dapur-database": "^1.3",
+        "adems/dapur-email": "^1.1",
         "adems/dapur-user": "^2.12",
         "laminas/laminas-db": "^2.22",
         "laminas/laminas-diactoros": "^3.0",
