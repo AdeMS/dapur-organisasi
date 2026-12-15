@@ -52,14 +52,14 @@ final class PetaAkses
     }
 
     /**
-     * Asal izin dalam kata-kata, mis. "Admin organisasi" atau "Kabel: Pengelola aset, Kabel: Pengamat".
+     * Asal izin dalam kata-kata, mis. "Admin Organisasi" atau "Kabel: Pengelola aset, Kabel: Pengamat".
      *
      * @param list<string> $asal
      */
     public static function uraianAsal(DaftarIzin $daftar, array $asal): string
     {
         return implode(', ', array_map(
-            static fn (string $a): string => $a === self::ASAL_ADMIN ? 'Admin organisasi' : $daftar->labelPeran($a),
+            static fn (string $a): string => $a === self::ASAL_ADMIN ? 'Admin Organisasi' : $daftar->labelPeran($a),
             $asal,
         ));
     }
