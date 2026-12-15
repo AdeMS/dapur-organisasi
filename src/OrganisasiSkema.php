@@ -87,6 +87,27 @@ final class OrganisasiSkema implements SkemaModul
                 PRIMARY KEY (anggota_id, peran),
                 CONSTRAINT {$q($t->peran . '_anggota_fk')} FOREIGN KEY (anggota_id) REFERENCES {$q($t->anggota)} (id) ON DELETE CASCADE
             ){$akhir}",
+            // Peran buatan organisasi. Pada anggota dan undangan dicatat sebagai 'buatan:<kode>'.
+            $t->peranBuatan => "CREATE TABLE {$q($t->peranBuatan)} (
+                id {$id},
+                organisasi_id {$ref} NOT NULL,
+                kode CHAR(22) NOT NULL,
+                nama VARCHAR(60) NOT NULL,
+                keterangan VARCHAR(200) NULL,
+                izin_dikenal TEXT NULL,
+                dibuat_oleh {$ref} NULL,
+                dibuat_pada DATETIME NOT NULL,
+                diubah_pada DATETIME NULL,
+                CONSTRAINT {$q($t->peranBuatan . '_kode_unik')} UNIQUE (kode),
+                CONSTRAINT {$q($t->peranBuatan . '_organisasi_fk')} FOREIGN KEY (organisasi_id) REFERENCES {$q($t->organisasi)} (id) ON DELETE CASCADE,
+                CONSTRAINT {$q($t->peranBuatan . '_oleh_fk')} FOREIGN KEY (dibuat_oleh) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL
+            ){$akhir}",
+            $t->peranIzin => "CREATE TABLE {$q($t->peranIzin)} (
+                peran_id {$ref} NOT NULL,
+                izin VARCHAR(100) NOT NULL,
+                PRIMARY KEY (peran_id, izin),
+                CONSTRAINT {$q($t->peranIzin . '_peran_fk')} FOREIGN KEY (peran_id) REFERENCES {$q($t->peranBuatan)} (id) ON DELETE CASCADE
+            ){$akhir}",
             $t->riwayat => "CREATE TABLE {$q($t->riwayat)} (
                 id {$id},
                 organisasi_id {$ref} NOT NULL,
@@ -144,6 +165,7 @@ final class OrganisasiSkema implements SkemaModul
         return [
             $t->organisasi . '_lingkup_idx' => $i($t->organisasi . '_lingkup_idx', $t->organisasi, 'lingkup'),
             $t->anggota . '_user_idx'       => $i($t->anggota . '_user_idx', $t->anggota, 'user_id'),
+            $t->peranBuatan . '_organisasi_idx' => $i($t->peranBuatan . '_organisasi_idx', $t->peranBuatan, 'organisasi_id'),
             $t->riwayat . '_waktu_idx'      => $i($t->riwayat . '_waktu_idx', $t->riwayat, 'organisasi_id, waktu'),
             $t->undangan . '_user_idx'      => $i($t->undangan . '_user_idx', $t->undangan, 'user_id, status'),
             $t->undangan . '_organisasi_idx' => $i($t->undangan . '_organisasi_idx', $t->undangan, 'organisasi_id, status'),
