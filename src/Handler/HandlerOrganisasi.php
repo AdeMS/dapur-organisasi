@@ -6,8 +6,10 @@ namespace AdeMS\Dapur\Organisasi\Handler;
 
 use AdeMS\Dapur\Organisasi\Izin;
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
+use AdeMS\Dapur\Organisasi\KelolaUndangan;
 use AdeMS\Dapur\Organisasi\Organisasi;
 use AdeMS\Dapur\Organisasi\OrganisasiAktif;
+use AdeMS\Dapur\Organisasi\Tampil;
 use AdeMS\Dapur\User\DaftarUser;
 use AdeMS\Dapur\User\Middleware\WajibMasukMiddleware;
 use AdeMS\Dapur\User\PenyajiHalaman;
@@ -44,6 +46,7 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
         protected readonly string $alamat,
         protected readonly DateTimeZone $zona,
         protected readonly DaftarUser $daftarUser,
+        protected readonly KelolaUndangan $undangan,
     ) {
     }
 
@@ -112,6 +115,34 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
         return $this->alamat . '/' . rawurlencode($o->kode);
     }
 
+    /** Halaman "Siapa boleh apa" sebuah organisasi. */
+    protected function alamatAkses(Organisasi $o): string
+    {
+        return $this->alamatDetail($o) . '/akses';
+    }
+
+    /** Organisasi dari kode di alamat, hanya bila terdaftar di website ini. */
+    protected function organisasi(ServerRequestInterface $request): ?Organisasi
+    {
+        $kode = $request->getAttribute('kode');
+
+        return is_string($kode) ? $this->kelola->cariKode($this->lingkup, $kode) : null;
+    }
+
+    /**
+     * Boleh membuka organisasi ini: anggota yang keanggotaannya berlaku, atau admin website. Organisasi nonaktif hanya
+     * terlihat oleh admin website.
+     */
+    protected function bolehLihat(ServerRequestInterface $request, User $user, Organisasi $o): bool
+    {
+        if ($this->adminWebsite($request)) {
+            return true;
+        }
+        $a = $o->aktif ? $this->kelola->keanggotaan($o->id, $user->id) : null;
+
+        return $a !== null && $a['berlaku'];
+    }
+
     protected static function ip(ServerRequestInterface $request): string
     {
         $ip = $request->getServerParams()['REMOTE_ADDR'] ?? '';
@@ -128,10 +159,26 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
     /** Waktu UTC dari database dalam zona waktu tampilan, 'Y-m-d H:i'. */
     protected function waktu(string $utc): string
     {
-        try {
-            return (new \DateTimeImmutable($utc, new DateTimeZone('UTC')))->setTimezone($this->zona)->format('Y-m-d H:i');
-        } catch (\Exception) {
-            return $utc;
-        }
+        return Tampil::waktu($utc, $this->zona);
+    }
+
+    /**
+     * Undangan dengan tanggal siap tampil dan label perannya.
+     *
+     * @param array<string, mixed> $u hasil KelolaUndangan
+     * @return array<string, mixed>
+     */
+    protected function tampilUndangan(array $u): array
+    {
+        $izin = $this->kelola->daftarIzin();
+
+        return $u + [
+            'labelPeran'     => KelolaOrganisasi::LABEL_PERAN[$u['peran']] ?? $u['peran'],
+            'labelModul'     => array_map($izin->labelPeran(...), $u['peran_modul']),
+            'labelStatus'    => KelolaUndangan::LABEL_STATUS[$u['status']] ?? $u['status'],
+            'dibuatTampil'   => $this->waktu($u['dibuat_pada']),
+            'batasTampil'    => Tampil::tanggal(Tampil::hari($u['kedaluwarsa_pada'], $this->zona)),
+            'berakhirTampil' => $u['berakhir'] !== null ? Tampil::tanggal($u['berakhir']) : null,
+        ];
     }
 }
