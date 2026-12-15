@@ -1,0 +1,208 @@
+<?php
+/**
+ * "Siapa boleh apa": izin tiap anggota organisasi beserta asalnya (AksesHandler). Tiga tampilan: tabel anggota x izin
+ * per modul, satu anggota, dan satu izin.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var string $alamatDetail
+ * @var string $alamatAkses
+ * @var array<string, array{label: string, izin: array<string, string>}> $modul awalan => [label, izin => keterangan]
+ * @var string $pilihModul
+ * @var list<array<string, mixed>> $susunan    anggota dengan 'izin': izin => daftar asal
+ * @var int $jumlahIzin
+ * @var array<string, string> $labelIzin       izin => label pendek
+ * @var array<string, string> $labelPeran
+ * @var string $tampilan                       'tabel', 'anggota', atau 'izin'
+ * @var array<string, mixed>|null $satuAnggota
+ * @var array<string, mixed>|null $satuIzin
+ */
+use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
+use AdeMS\Dapur\Organisasi\PetaAkses;
+
+$o = $this->organisasi;
+$this->headTitle('Siapa Boleh Apa · ' . $o->nama);
+$akses   = $this->alamatAkses;
+$tautan  = fn (array $q): string => $this->escapeHtmlAttr($akses . '?' . http_build_query($q));
+$lencana = function (array $a): string {
+    return match ($a['status']) {
+        KelolaOrganisasi::STATUS_TANGGUH  => ' <span class="badge text-bg-warning">Ditangguhkan</span>',
+        KelolaOrganisasi::STATUS_BERAKHIR => ' <span class="badge text-bg-danger">Berakhir</span>',
+        default                           => '',
+    };
+};
+$kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->pilihModul !== '' ? '?' . http_build_query(['modul' => $this->pilihModul]) : '');
+?>
+<style>
+    .org-akses th.org-akses-izin { width: 7.5rem; min-width: 7.5rem; font-weight: 600; vertical-align: bottom; }
+    .org-akses th.org-akses-izin a { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; font-size: .8125rem; line-height: 1.25; }
+    .org-akses td.org-akses-sel { text-align: center; }
+    .org-akses .org-akses-nama { position: sticky; left: 0; background: var(--bs-body-bg); z-index: 1; min-width: 11rem; }
+    .org-akses tr.table-secondary .org-akses-nama { background: var(--bs-secondary-bg); }
+    @media (max-width: 575.98px) {
+        .org-akses .org-akses-nama { min-width: 8.5rem; }
+        .org-akses th.org-akses-izin { width: 6rem; min-width: 6rem; }
+        .org-akses th.org-akses-izin a { font-size: .75rem; }
+    }
+</style>
+<div class="container py-4">
+    <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $this->escapeHtmlAttr($kembali) ?>"><i class="bi bi-arrow-left me-1"></i><?= $this->tampilan === 'tabel' ? $this->escapeHtml($o->namaPendek()) : 'Siapa boleh apa' ?></a></nav>
+    <div class="card mb-4">
+        <div class="card-body py-3">
+            <h1 class="h4 mb-0"><i class="bi bi-shield-check me-2"></i>Siapa Boleh Apa</h1>
+            <div class="small text-body-secondary"><?= $this->escapeHtml($o->nama) ?> · hak tiap anggota dan dari mana hak itu didapat. Halaman ini hanya menampilkan; peran diubah di daftar anggota.</div>
+        </div>
+    </div>
+
+<?php if ($this->modul === []) : ?>
+    <div class="card"><div class="card-body text-body-secondary">Belum ada modul di website ini yang mendaftarkan izin.</div></div>
+
+<?php elseif ($this->tampilan === 'anggota') : $a = $this->satuAnggota; $admin = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN; ?>
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="d-flex align-items-start gap-2 flex-wrap">
+                <div class="flex-grow-1">
+                    <h2 class="h5 mb-0"><?= $this->escapeHtml($a['nama']) ?><?= $lencana($a) ?></h2>
+                    <div class="small text-body-secondary text-break"><?= $this->escapeHtml($a['email']) ?></div>
+                </div>
+                <span class="badge <?= $admin ? 'text-bg-primary' : 'text-bg-secondary' ?>"><?= $this->escapeHtml($this->labelPeran[$a['peran']] ?? $a['peran']) ?></span>
+            </div>
+            <dl class="row small mb-0 mt-3">
+                <dt class="col-sm-3">Keanggotaan</dt>
+                <dd class="col-sm-9"><?= $this->escapeHtml($a['labelStatus']) ?><?= $a['berakhirTampil'] !== null ? ' · berlaku sampai ' . $this->escapeHtml($a['berakhirTampil']) . ' (' . $this->escapeHtml((string) $a['berakhirJarak']) . ')' : ' · tanpa batas waktu' ?></dd>
+                <dt class="col-sm-3">Peran modul</dt>
+                <dd class="col-sm-9">
+<?php if ($admin) : ?>
+                    Tidak perlu: admin organisasi memiliki semua izin.
+<?php elseif ($a['peranTampil'] === []) : ?>
+                    Belum ada.
+<?php else : ?>
+<?php foreach ($a['peranTampil'] as $p) : ?>
+                    <span class="badge border <?= $p['berlaku'] && $p['terdaftar'] ? 'text-bg-light' : 'text-body-secondary text-decoration-line-through' ?>"><?= $this->escapeHtml($p['label']) ?><?= $p['berakhir'] !== null ? ' <span class="fw-normal">· s.d. ' . $this->escapeHtml($p['berakhir']) . '</span>' : '' ?></span>
+<?php endforeach ?>
+<?php endif ?>
+                </dd>
+                <dt class="col-sm-3">Izin</dt>
+                <dd class="col-sm-9 mb-0"><?= (int) $a['jumlahIzin'] ?> dari <?= (int) $this->jumlahIzin ?></dd>
+            </dl>
+<?php if (! $a['berlaku']) : ?>
+            <div class="alert alert-warning small mb-0 mt-3">Keanggotaannya sedang tidak berlaku, jadi ia tidak punya izin apa pun sampai <?= $a['status'] === KelolaOrganisasi::STATUS_TANGGUH ? 'diaktifkan lagi' : 'diperpanjang' ?>.</div>
+<?php endif ?>
+        </div>
+    </div>
+<?php foreach ($a['izinPerModul'] as $labelModul => $daftar) : ?>
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><?= $this->escapeHtml($labelModul) ?></div>
+        <ul class="list-group list-group-flush">
+<?php foreach ($daftar as $i) : ?>
+            <li class="list-group-item d-flex gap-3">
+                <i class="bi <?= $i['punya'] ? 'bi-check-circle-fill text-success' : 'bi-dash-circle text-body-tertiary' ?> mt-1" aria-hidden="true"></i>
+                <div class="flex-grow-1">
+                    <div class="<?= $i['punya'] ? '' : 'text-body-secondary' ?>"><?= $this->escapeHtml($i['keterangan']) ?><span class="visually-hidden"><?= $i['punya'] ? ' (boleh)' : ' (tidak boleh)' ?></span></div>
+                    <div class="small text-body-secondary"><?= $i['punya'] ? 'Dari: ' . $this->escapeHtml($i['asal']) : 'Tidak punya izin ini.' ?></div>
+                </div>
+                <a class="small link-secondary text-nowrap" href="<?= $tautan(['izin' => $i['nama']]) ?>">Siapa lagi?</a>
+            </li>
+<?php endforeach ?>
+        </ul>
+    </div>
+<?php endforeach ?>
+
+<?php elseif ($this->tampilan === 'izin') : $i = $this->satuIzin; ?>
+    <div class="card mb-4">
+        <div class="card-body">
+            <div class="small text-uppercase text-body-secondary fw-semibold"><?= $this->escapeHtml($i['modul']) ?></div>
+            <h2 class="h5 mb-1"><?= $this->escapeHtml($i['keterangan']) ?></h2>
+            <div class="small text-body-secondary"><code><?= $this->escapeHtml($i['nama']) ?></code> · dimiliki <?= count($i['pemilik']) ?> dari <?= count($this->susunan) ?> anggota</div>
+        </div>
+<?php if ($i['pemilik'] === []) : ?>
+        <div class="card-body border-top text-body-secondary">Belum ada anggota yang memiliki izin ini.</div>
+<?php else : ?>
+        <ul class="list-group list-group-flush border-top">
+<?php foreach ($i['pemilik'] as $a) : ?>
+            <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                <div class="flex-grow-1">
+                    <?php if ($a['kode'] !== null) : ?><a class="fw-semibold link-body-emphasis" href="<?= $tautan(['anggota' => $a['kode']]) ?>"><?= $this->escapeHtml($a['nama']) ?></a><?php else : ?><span class="fw-semibold"><?= $this->escapeHtml($a['nama']) ?></span><?php endif ?>
+                    <div class="small text-body-secondary text-break"><?= $this->escapeHtml($a['email']) ?></div>
+                </div>
+                <span class="small text-body-secondary">Dari: <?= $this->escapeHtml($a['asal']) ?></span>
+            </li>
+<?php endforeach ?>
+        </ul>
+<?php endif ?>
+    </div>
+
+<?php else : $izinModul = $this->modul[$this->pilihModul]['izin'] ?? []; ?>
+    <div class="card mb-4 org-akses">
+        <div class="card-header d-flex align-items-center gap-2 flex-wrap">
+            <span class="fw-semibold me-auto"><i class="bi bi-people me-2"></i>Anggota dan izinnya</span>
+<?php if (count($this->modul) > 1) : ?>
+            <ul class="nav nav-pills small">
+<?php foreach ($this->modul as $awalan => $m) : ?>
+                <li class="nav-item"><a class="nav-link py-1 px-2<?= $awalan === $this->pilihModul ? ' active' : '' ?>" href="<?= $tautan(['modul' => $awalan]) ?>"><?= $this->escapeHtml($m['label']) ?></a></li>
+<?php endforeach ?>
+            </ul>
+<?php else : ?>
+            <span class="badge text-bg-secondary"><?= $this->escapeHtml($this->modul[$this->pilihModul]['label'] ?? '') ?></span>
+<?php endif ?>
+        </div>
+<?php if ($this->susunan === []) : ?>
+        <div class="card-body text-body-secondary">Belum ada anggota.</div>
+<?php else : ?>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th class="org-akses-nama">Anggota</th>
+<?php foreach ($izinModul as $nama => $keterangan) : ?>
+                        <th class="org-akses-izin" scope="col"><a class="link-body-emphasis text-decoration-none" href="<?= $tautan(['izin' => $nama]) ?>" title="<?= $this->escapeHtmlAttr($keterangan) ?>"><?= $this->escapeHtml($this->labelIzin[$nama] ?? $keterangan) ?></a></th>
+<?php endforeach ?>
+                    </tr>
+                </thead>
+                <tbody>
+<?php foreach ($this->susunan as $a) : $admin = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN; ?>
+                    <tr<?= $a['berlaku'] ? '' : ' class="table-secondary"' ?>>
+                        <th scope="row" class="org-akses-nama fw-normal">
+                            <?php if ($a['kode'] !== null) : ?><a class="fw-semibold link-body-emphasis" href="<?= $tautan(['anggota' => $a['kode']]) ?>"><?= $this->escapeHtml($a['nama']) ?></a><?php else : ?><span class="fw-semibold"><?= $this->escapeHtml($a['nama']) ?></span><?php endif ?><?= $lencana($a) ?>
+                            <div class="small text-body-secondary"><?= $this->escapeHtml($this->labelPeran[$a['peran']] ?? $a['peran']) ?></div>
+                        </th>
+<?php foreach ($izinModul as $nama => $keterangan) : $asal = $a['izin'][$nama] ?? null; ?>
+                        <td class="org-akses-sel">
+<?php if ($asal === null) : ?>
+                            <i class="bi bi-dash text-body-tertiary" aria-hidden="true"></i><span class="visually-hidden">tidak</span>
+<?php elseif ($asal === [PetaAkses::ASAL_ADMIN]) : ?>
+                            <i class="bi bi-shield-fill-check text-primary" title="Admin organisasi: semua izin" aria-hidden="true"></i><span class="visually-hidden">boleh, sebagai admin organisasi</span>
+<?php else : ?>
+                            <i class="bi bi-check-lg text-success" title="Dari peran modul" aria-hidden="true"></i><span class="visually-hidden">boleh, dari peran modul</span>
+<?php endif ?>
+                        </td>
+<?php endforeach ?>
+                    </tr>
+<?php endforeach ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer small text-body-secondary d-flex gap-3 flex-wrap">
+            <span><i class="bi bi-shield-fill-check text-primary me-1"></i>admin organisasi (semua izin)</span>
+            <span><i class="bi bi-check-lg text-success me-1"></i>dari peran modul</span>
+            <span><i class="bi bi-dash text-body-tertiary me-1"></i>tidak punya</span>
+            <span class="ms-auto">Ketuk nama untuk melihat asal tiap hak.</span>
+        </div>
+<?php endif ?>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><i class="bi bi-key me-2"></i>Izin <?= $this->escapeHtml($this->modul[$this->pilihModul]['label'] ?? '') ?></div>
+        <ul class="list-group list-group-flush">
+<?php foreach ($izinModul as $nama => $keterangan) : $jumlah = count(PetaAkses::pemilik($this->susunan, $nama)); ?>
+            <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
+                <div class="flex-grow-1">
+                    <div><?= $this->escapeHtml($keterangan) ?></div>
+                    <code class="small"><?= $this->escapeHtml($nama) ?></code>
+                </div>
+                <a class="btn btn-sm btn-outline-secondary" href="<?= $tautan(['izin' => $nama]) ?>"><?= $jumlah ?> anggota</a>
+            </li>
+<?php endforeach ?>
+        </ul>
+    </div>
+<?php endif ?>
+</div>
