@@ -77,7 +77,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         }
 
         $kelola  = $this->bolehKelola($request, $user, $o);
-        $daftar  = $this->kelola->daftarIzin();
+        $daftar  = $this->kelola->daftarIzin($o->id);
         $kini    = $this->kelola->hariIni();
         $anggota = array_map(fn (array $a): array => $a + [
             'diriSendiri'    => $a['user_id'] === $user->id,
@@ -114,6 +114,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
             'hariUndangan'  => KelolaUndangan::HARI_BERLAKU,
             'alamat'        => $this->alamat,
             'alamatDetail'  => $this->alamatDetail($o),
+            'alamatPeran'   => $this->alamatPeran($o),
             'alamatAkses'   => $this->alamatAkses($o),
             'kodeAktif'     => $this->aktif->untuk($sesi, $user->id, $this->lingkup)['organisasi']->kode ?? null,
             'formEmail'     => '',
