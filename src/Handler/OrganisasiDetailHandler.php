@@ -8,9 +8,11 @@ use AdeMS\Dapur\Email\GagalKirim;
 use AdeMS\Dapur\Organisasi\GagalOrganisasi;
 use AdeMS\Dapur\Organisasi\Izin;
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
+use AdeMS\Dapur\Organisasi\KelolaUndangan;
 use AdeMS\Dapur\Organisasi\Organisasi;
 use AdeMS\Dapur\Organisasi\OrganisasiAktif;
-use AdeMS\Dapur\User\BatasanDomain;
+use AdeMS\Dapur\Organisasi\SuratOrganisasi;
+use AdeMS\Dapur\Organisasi\Tampil;
 use AdeMS\Dapur\User\DaftarUser;
 use AdeMS\Dapur\User\KataSandiSementara;
 use AdeMS\Dapur\User\PenyajiHalaman;
@@ -25,14 +27,18 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * Detail satu organisasi (/organisasi/<kode>): data organisasi, anggota beserta peran dasar dan peran modulnya, dan
- * riwayat. Bisa dibuka anggotanya dan admin website; diubah oleh admin organisasi dan admin website.
+ * Detail satu organisasi (/organisasi/<kode>): data organisasi, anggota beserta peran dasar, peran modul, masa berlaku,
+ * dan statusnya, undangan yang menunggu, dan riwayat. Bisa dibuka anggota yang keanggotaannya berlaku dan admin website;
+ * diubah oleh admin organisasi dan admin website.
  *
- * Menambah anggota memakai email:
- * - akun yang sudah ada langsung menjadi anggota; bila belum punya akses ke website ini, akses sebagai anggota website
- *   diberikan sekalian (tercatat di riwayat akun);
- * - email yang belum terdaftar dibuatkan akun lalu dikirimi undangan (tautan membuat kata sandi, 48 jam). Bila
- *   pengiriman email belum diaktifkan, penambahan ditolak dan admin website diminta membuat akunnya di halaman User.
+ * Anggota baru masuk lewat UNDANGAN (email): orang yang diundang menjadi anggota setelah menerimanya.
+ * - Akun yang sudah ada dikabari lewat lonceng dan halaman Organisasi, serta email bila pengiriman email aktif. Bila
+ *   akun itu belum punya akses ke website ini, akses sebagai anggota website diberikan sekalian agar ia bisa masuk dan
+ *   menjawab (tercatat di riwayat akun).
+ * - Email yang belum terdaftar dibuatkan akun lalu dikirimi undangan membuat kata sandi (48 jam); sesudah masuk ia
+ *   menjawab undangan organisasinya. Ini butuh pengiriman email aktif; tanpa itu admin website membuat akunnya dulu di
+ *   halaman User.
+ * - Mengundang akun sendiri (admin website yang belum menjadi anggota) langsung menjadikannya anggota.
  * Batasan domain email website ('user' => ['domain_email']) tetap berlaku untuk akses baru.
  */
 final class OrganisasiDetailHandler extends HandlerOrganisasi
@@ -51,15 +57,16 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         string $alamat,
         DateTimeZone $zona,
         DaftarUser $daftarUser,
+        KelolaUndangan $undangan,
         private readonly ?RiwayatAkun $riwayatAkun = null,
         private readonly ?TokenUser $token = null,
         private readonly ?SuratUser $surat = null,
-        private readonly BatasanDomain $domain = new BatasanDomain(),
         private readonly string $namaWebsite = '',
         /** Alamat halaman membuat kata sandi dari tautan undangan (Pintu::alamatAturSandi()). */
         private readonly string $alamatAturSandi = '',
+        private readonly ?SuratOrganisasi $suratOrganisasi = null,
     ) {
-        parent::__construct($kelola, $izin, $aktif, $penyaji, $lingkup, $alamat, $zona, $daftarUser);
+        parent::__construct($kelola, $izin, $aktif, $penyaji, $lingkup, $alamat, $zona, $daftarUser, $undangan);
     }
 
     protected function tampil(ServerRequestInterface $request, User $user, Sesi $sesi, array $pesan, array $form = [], int $status = 200): ResponseInterface
@@ -70,27 +77,50 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         }
 
         $kelola  = $this->bolehKelola($request, $user, $o);
+        $daftar  = $this->kelola->daftarIzin();
+        $kini    = $this->kelola->hariIni();
         $anggota = array_map(fn (array $a): array => $a + [
-            'diriSendiri' => $a['user_id'] === $user->id,
-            'sejakTampil' => $this->waktu($a['sejak']),
+            'diriSendiri'    => $a['user_id'] === $user->id,
+            'sejakTampil'    => $this->waktu($a['sejak']),
+            'berakhirTampil' => $a['berakhir'] !== null ? Tampil::tanggal($a['berakhir']) : null,
+            'berakhirJarak'  => $a['berakhir'] !== null ? Tampil::jarak($a['berakhir'], $kini) : null,
+            'labelModul'     => array_map(static fn (string $p, array $r): array => [
+                'peran'    => $p,
+                'label'    => $daftar->labelPeran($p),
+                'berakhir' => $r['berakhir'] !== null ? Tampil::tanggal($r['berakhir']) : null,
+                'berlaku'  => $r['berlaku'],
+            ], array_keys($a['peran_rinci']), $a['peran_rinci']),
         ], $this->kelola->anggota($o->id));
+        if (! $kelola) {
+            // Anggota biasa hanya melihat rekan yang keanggotaannya berlaku (tanpa status penangguhan orang lain).
+            $anggota = array_values(array_filter($anggota, static fn (array $a): bool => $a['berlaku']));
+        }
 
         return $this->penyaji->halaman(self::TEMPLATE, $request, $pesan + $form + [
             'organisasi'    => $o,
             'anggota'       => $anggota,
+            'undangan'      => $kelola ? array_map($this->tampilUndangan(...), $this->undangan->untukOrganisasi($o->id)) : [],
             'riwayat'       => $kelola ? array_map(fn (array $r): array => ['waktuTampil' => $this->waktu($r['waktu'])] + $r, $this->kelola->riwayat($o->id)) : [],
             'bolehKelola'   => $kelola,
             'adminWebsite'  => $this->adminWebsite($request),
-            'peranModul'    => $this->kelola->daftarIzin()->peranPerModul(),
+            'peranModul'    => $daftar->peranPerModul(),
             'labelPeran'    => KelolaOrganisasi::LABEL_PERAN,
             'izinSaya'      => $this->izin->izinUser($user->id, $o),
             'bisaUndang'    => $this->bisaUndang(),
+            'emailAktif'    => $this->suratOrganisasi !== null && $this->surat !== null && $this->suratOrganisasi->aktif(),
+            'lengkap'       => $this->kelola->lengkap(),
+            'pesanPasang'   => KelolaOrganisasi::PESAN_PERLU_PASANG,
+            'hariIni'       => $kini,
+            'hariUndangan'  => KelolaUndangan::HARI_BERLAKU,
             'alamat'        => $this->alamat,
             'alamatDetail'  => $this->alamatDetail($o),
+            'alamatAkses'   => $this->alamatAkses($o),
             'kodeAktif'     => $this->aktif->untuk($sesi, $user->id, $this->lingkup)['organisasi']->kode ?? null,
             'formEmail'     => '',
             'formNama'      => '',
             'formPeran'     => KelolaOrganisasi::PERAN_ANGGOTA,
+            'formModul'     => [],
+            'formBerakhir'  => '',
         ], $status);
     }
 
@@ -104,13 +134,14 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
             return new EmptyResponse(403);
         }
 
-        $ip = self::ip($request);
+        $ip     = self::ip($request);
+        $alamat = $this->alamatDetail($o);
         try {
             switch ($isi['aksi'] ?? null) {
                 case 'ubah':
                     $this->kelola->ubah($o, self::teks($isi, 'nama'), self::teks($isi, 'nama_singkat'), self::teks($isi, 'inisial'), $user->id, $ip);
 
-                    return $this->alihkan($sesi, $this->alamatDetail($o), 'Data organisasi disimpan.');
+                    return $this->alihkan($sesi, $alamat, 'Data organisasi disimpan.');
 
                 case 'aktif':
                     if (! $this->adminWebsite($request)) {
@@ -119,47 +150,82 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
                     $aktif = ($isi['aktif'] ?? '') === '1';
                     $this->kelola->aturAktif($o, $aktif, $user->id, $ip);
 
-                    return $this->alihkan($sesi, $this->alamatDetail($o), $aktif ? 'Organisasi diaktifkan.' : 'Organisasi dinonaktifkan. Anggotanya tidak bisa memakainya sampai diaktifkan lagi.');
+                    return $this->alihkan($sesi, $alamat, $aktif ? 'Organisasi diaktifkan.' : 'Organisasi dinonaktifkan. Anggotanya tidak bisa memakainya sampai diaktifkan lagi.');
 
-                case 'tambah':
-                    return $this->tambah($request, $user, $sesi, $o, $isi);
+                case 'undang':
+                    return $this->undang($request, $user, $sesi, $o, $isi);
+
+                case 'undangan_batal':
+                    $this->undangan->batalkan($o, self::teks($isi, 'undangan'), $user->id, $ip);
+
+                    return $this->alihkan($sesi, $alamat, 'Undangan dibatalkan.');
+
+                case 'undangan_ulang':
+                    $u = $this->undangan->kirimUlang($o, self::teks($isi, 'undangan'), $user->id, $ip);
+
+                    return $this->kabarUndangan($request, $user, $sesi, $o, $u, true);
 
                 case 'peran':
                     $sasaran = $this->sasaran($isi);
                     $this->kelola->ubahPeran($o, $sasaran->id, self::teks($isi, 'peran'), $user->id, $ip);
 
-                    return $this->alihkan($sesi, $this->alamatDetail($o), "Peran {$sasaran->nama} diubah.");
+                    return $this->alihkan($sesi, $alamat, "Peran {$sasaran->nama} diubah.");
 
                 case 'peran_modul':
                     $sasaran = $this->sasaran($isi);
-                    $peran   = array_values(array_filter((array) ($isi['peran_modul'] ?? []), 'is_string'));
-                    $this->kelola->aturPeranModul($o, $sasaran->id, $peran, $user->id, $ip);
+                    $this->kelola->aturPeranModul($o, $sasaran->id, self::daftarTeks($isi, 'peran_modul'), $user->id, $ip, self::petaTeks($isi, 'peran_berakhir'));
 
-                    return $this->alihkan($sesi, $this->alamatDetail($o), "Peran modul {$sasaran->nama} disimpan.");
+                    return $this->alihkan($sesi, $alamat, "Peran modul {$sasaran->nama} disimpan.");
+
+                case 'masa':
+                    $sasaran  = $this->sasaran($isi);
+                    $berakhir = self::teks($isi, 'berakhir');
+                    $this->kelola->aturMasaBerlaku($o, $sasaran->id, $berakhir === '' ? null : $berakhir, $user->id, $ip);
+
+                    return $this->alihkan($sesi, $alamat, $berakhir === ''
+                        ? "Keanggotaan {$sasaran->nama} kini tanpa batas waktu."
+                        : "Keanggotaan {$sasaran->nama} berlaku sampai " . Tampil::tanggal($berakhir) . '.');
+
+                case 'tangguhkan':
+                    $sasaran = $this->sasaran($isi);
+                    $this->kelola->tangguhkan($o, $sasaran->id, self::teks($isi, 'alasan'), $user->id, $ip);
+
+                    return $this->alihkan($sesi, $alamat, "{$sasaran->nama} ditangguhkan. Haknya berhenti sampai diaktifkan lagi; perannya tetap tersimpan.");
+
+                case 'lanjutkan':
+                    $sasaran = $this->sasaran($isi);
+                    $this->kelola->lanjutkan($o, $sasaran->id, $user->id, $ip);
+
+                    return $this->alihkan($sesi, $alamat, "{$sasaran->nama} diaktifkan lagi.");
 
                 case 'keluarkan':
                     $sasaran = $this->sasaran($isi);
                     $this->kelola->keluarkan($o, $sasaran->id, $user->id, $ip);
 
-                    return $this->alihkan($sesi, $this->alamatDetail($o), "{$sasaran->nama} dikeluarkan dari organisasi.");
+                    return $this->alihkan($sesi, $alamat, "{$sasaran->nama} dikeluarkan dari organisasi.");
 
                 default:
                     return new EmptyResponse(400);
             }
         } catch (GagalOrganisasi $e) {
-            return $this->alihkan($sesi, $this->alamatDetail($o), null, $e->getMessage());
+            return $this->alihkan($sesi, $alamat, null, $e->getMessage());
         }
     }
 
     /** @param array<mixed> $isi */
-    private function tambah(ServerRequestInterface $request, User $admin, Sesi $sesi, Organisasi $o, array $isi): ResponseInterface
+    private function undang(ServerRequestInterface $request, User $admin, Sesi $sesi, Organisasi $o, array $isi): ResponseInterface
     {
-        $email = DaftarUser::normalkanEmail(self::teks($isi, 'email'));
-        $nama  = self::teks($isi, 'nama');
-        $peran = self::teks($isi, 'peran');
-        $form  = ['formEmail' => $email, 'formNama' => $nama, 'formPeran' => $peran];
-        $galat = fn (string $pesan, int $status = 422): ResponseInterface => $this->tampil($request, $admin, $sesi, ['pesan' => null, 'galat' => $pesan], $form, $status);
+        $email    = DaftarUser::normalkanEmail(self::teks($isi, 'email'));
+        $nama     = self::teks($isi, 'nama');
+        $peran    = self::teks($isi, 'peran');
+        $modul    = $peran === KelolaOrganisasi::PERAN_ADMIN ? [] : self::daftarTeks($isi, 'peran_modul');
+        $berakhir = self::teks($isi, 'berakhir');
+        $form     = ['formEmail' => $email, 'formNama' => $nama, 'formPeran' => $peran, 'formModul' => $modul, 'formBerakhir' => $berakhir];
+        $galat    = fn (string $pesan, int $status = 422): ResponseInterface => $this->tampil($request, $admin, $sesi, ['pesan' => null, 'galat' => $pesan], $form, $status);
 
+        if (! $this->undangan->tersedia()) {
+            return $galat(KelolaOrganisasi::PESAN_PERLU_PASANG, 503);
+        }
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false || strlen($email) > self::PANJANG_EMAIL_MAKS) {
             return $galat('Email tidak sah.');
         }
@@ -167,83 +233,118 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
             return $galat('Peran tidak dikenal.');
         }
 
-        $ip     = self::ip($request);
-        $user   = $this->daftarUser->cariEmail($email);
-        $undang = false;
-
-        if ($user === null) {
-            if (! $this->bisaUndang()) {
-                return $galat("Belum ada akun dengan email {$email}, dan undangan tidak bisa dikirim karena pengiriman email belum diaktifkan. Minta admin website membuat akunnya di halaman User.");
-            }
-            if (! $this->domain->cocok($email)) {
-                return $galat('Website ini hanya menerima email ' . $this->domain->teks() . '.');
-            }
-            if ($nama === '' || mb_strlen($nama, 'UTF-8') > self::PANJANG_NAMA_MAKS || preg_match('/[\x00-\x1f\x7f]/u', $nama) !== 0) {
-                return $galat(sprintf('Belum ada akun dengan email %s. Isi namanya (paling panjang %d karakter) agar akun dibuat dan undangan dikirim.', $email, self::PANJANG_NAMA_MAKS));
-            }
-
-            $id = $this->daftarUser->buat($email, $nama, KataSandiSementara::buat());
-            $this->daftarUser->tambahAkses($id, $this->lingkup, DaftarUser::PERAN_ANGGOTA);
-            $this->catatAkun(RiwayatAkun::BUAT_USER, $admin, $id, $nama, $ip);
-            $this->catatAkun(RiwayatAkun::BERI_AKSES, $admin, $id, 'peran anggota (organisasi ' . $o->nama . ')', $ip);
-            $user   = $this->daftarUser->cariId($id);
-            $undang = true;
-            assert($user !== null);
-        } elseif ($this->daftarUser->peran($user->id, $this->lingkup) === null) {
-            if (! $this->domain->cocok($email)) {
-                return $galat('Website ini hanya menerima email ' . $this->domain->teks() . '.');
-            }
-            $this->daftarUser->tambahAkses($user->id, $this->lingkup, DaftarUser::PERAN_ANGGOTA, $email);
-            $this->catatAkun(RiwayatAkun::BERI_AKSES, $admin, $user->id, 'peran anggota (organisasi ' . $o->nama . ')', $ip);
-        }
+        $ip      = self::ip($request);
+        $sampai  = $berakhir === '' ? null : $berakhir;
+        $sasaran = $this->daftarUser->cariEmail($email);
 
         try {
-            $this->kelola->tambahAnggota($o, $user->id, $peran, $admin->id, $ip);
+            if ($sasaran !== null && $sasaran->id === $admin->id) {
+                // Admin website yang belum menjadi anggota: bergabung langsung, tidak perlu menjawab undangannya sendiri.
+                $this->kelola->tambahAnggota($o, $admin->id, $peran, $admin->id, $ip, $sampai, $modul);
+
+                return $this->alihkan($sesi, $this->alamatDetail($o), "Anda sekarang anggota {$o->nama}.");
+            }
+
+            if ($sasaran === null) {
+                if (! $this->bisaUndang()) {
+                    return $galat("Belum ada akun dengan email {$email}, dan undangan membuat kata sandi tidak bisa dikirim karena pengiriman email belum diaktifkan. Minta admin website membuat akunnya di halaman User, lalu undang lagi.");
+                }
+                if ($nama === '' || mb_strlen($nama, 'UTF-8') > self::PANJANG_NAMA_MAKS || preg_match('/[\x00-\x1f\x7f]/u', $nama) !== 0) {
+                    return $galat(sprintf('Belum ada akun dengan email %s. Isi namanya (paling panjang %d karakter) agar akun dibuat dan undangan dikirim.', $email, self::PANJANG_NAMA_MAKS));
+                }
+                $u = $this->undangan->undangAkunBaru($o, $email, $nama, KataSandiSementara::buat(), $peran, $modul, $sampai, $admin->id, $ip)['undangan'];
+            } else {
+                $u = $this->undangan->undang($o, $sasaran, $email, $peran, $modul, $sampai, $admin->id, $ip);
+            }
         } catch (GagalOrganisasi $e) {
             return $galat($e->getMessage());
         }
 
-        if (! $undang) {
-            return $this->alihkan($sesi, $this->alamatDetail($o), "{$email} ditambahkan sebagai " . strtolower(KelolaOrganisasi::LABEL_PERAN[$peran]) . '.');
-        }
-
-        $gagal = $this->kirimUndangan($request, $admin, $user, $email, $ip);
-
-        return $gagal === null
-            ? $this->alihkan($sesi, $this->alamatDetail($o), "Akun {$email} dibuat dan undangan sudah dikirim. Tautan di dalamnya berlaku 48 jam.")
-            : $this->alihkan($sesi, $this->alamatDetail($o), null, "Akun {$email} dibuat, tetapi undangan gagal dikirim ({$gagal}). Kirim ulang undangan dari halaman User.");
+        return $this->kabarUndangan($request, $admin, $sesi, $o, $u, false);
     }
 
-    private function kirimUndangan(ServerRequestInterface $request, User $admin, User $user, string $email, string $ip): ?string
+    /**
+     * Mengirim email undangan lalu kembali ke halaman organisasi dengan kabar hasilnya. Undangannya sendiri sudah
+     * tersimpan: email yang gagal tidak membatalkannya.
+     *
+     * @param array<string, mixed> $u undangan dari KelolaUndangan
+     */
+    private function kabarUndangan(ServerRequestInterface $request, User $admin, Sesi $sesi, Organisasi $o, array $u, bool $ulang): ResponseInterface
+    {
+        $alamat = $this->alamatDetail($o);
+        $email  = $u['email'];
+        $batas  = Tampil::tanggal(Tampil::hari($u['kedaluwarsa_pada'], $this->zona));
+        $awal   = $ulang ? "Undangan untuk {$email} dikirim ulang" : "Undangan untuk {$email} dibuat";
+        $akhir  = " Ia menjadi anggota setelah menerimanya (paling lambat {$batas}).";
+
+        // Akun yang dibuat untuk undangan ini dan belum pernah masuk: kirim tautan membuat kata sandi.
+        if ($u['akun_baru'] && $this->undangan->belumPernahMasuk($u['user_id'])) {
+            $gagal = $this->bisaUndang() ? $this->kirimBuatSandi($request, $admin, $o, $u) : 'pengiriman email belum diaktifkan';
+
+            return $gagal === null
+                ? $this->alihkan($sesi, $alamat, "{$awal}. Akunnya baru: tautan membuat kata sandi sudah dikirim ke emailnya (berlaku 48 jam).{$akhir}")
+                : $this->alihkan($sesi, $alamat, null, "{$awal}, tetapi email membuat kata sandi gagal dikirim ({$gagal}). Tekan Kirim ulang pada undangan itu.");
+        }
+
+        if ($this->suratOrganisasi === null || $this->surat === null || ! $this->suratOrganisasi->aktif()) {
+            return $this->alihkan($sesi, $alamat, "{$awal}. Email tidak aktif di server ini, jadi ia melihat undangannya di lonceng dan halaman Organisasi saat masuk.{$akhir}");
+        }
+
+        try {
+            $this->suratOrganisasi->kirimUndangan(
+                $email,
+                $u['nama'],
+                $o->nama,
+                $admin->nama,
+                strtolower(KelolaOrganisasi::LABEL_PERAN[$u['peran']] ?? $u['peran']),
+                $this->namaWebsite,
+                $this->surat->alamatLengkap($request, $this->alamat),
+                $batas,
+                $u['berakhir'] !== null ? Tampil::tanggal($u['berakhir']) : null,
+            );
+        } catch (GagalKirim $e) {
+            return $this->alihkan($sesi, $alamat, "{$awal}, tetapi emailnya gagal dikirim ({$e->getMessage()}). Ia tetap melihat undangannya di lonceng dan halaman Organisasi saat masuk.{$akhir}");
+        }
+
+        return $this->alihkan($sesi, $alamat, "{$awal} dan emailnya sudah dikirim.{$akhir}");
+    }
+
+    /**
+     * Mengirim tautan membuat kata sandi (undangan adems/dapur-user) ke akun baru.
+     *
+     * @param array<string, mixed> $u
+     * @return string|null pesan kegagalan, atau null bila terkirim
+     */
+    private function kirimBuatSandi(ServerRequestInterface $request, User $admin, Organisasi $o, array $u): ?string
     {
         assert($this->token !== null && $this->surat !== null);
-        $token = $this->token->buat($user->id, TokenUser::UNDANGAN, $email);
+        $user = $this->daftarUser->cariId($u['user_id']);
+        if ($user === null) {
+            return 'akun tidak ditemukan';
+        }
+        $token = $this->token->buat($user->id, TokenUser::UNDANGAN, $u['email']);
         try {
             $this->surat->kirimUndangan(
                 $user,
                 $this->surat->alamatLengkap($request, $this->alamatAturSandi, ['token' => $token]),
                 $admin->nama,
-                $this->namaWebsite,
-                $email,
+                $this->namaWebsite !== '' ? "{$o->nama} di {$this->namaWebsite}" : $o->nama,
+                $u['email'],
             );
         } catch (GagalKirim $e) {
             return $e->getMessage();
         }
-        $this->catatAkun(RiwayatAkun::UNDANG, $admin, $user->id, 'email', $ip);
+        if ($this->riwayatAkun !== null && $this->riwayatAkun->tersedia()) {
+            $this->riwayatAkun->catat(RiwayatAkun::UNDANG, $admin->id, $user->id, $this->lingkup, 'email', self::ip($request));
+        }
 
         return null;
     }
 
+    /** Email yang belum terdaftar bisa dibuatkan akun dan dikirimi tautan membuat kata sandi. */
     private function bisaUndang(): bool
     {
         return $this->token !== null && $this->surat !== null && $this->alamatAturSandi !== '' && $this->token->tersedia() && $this->surat->aktif();
-    }
-
-    private function catatAkun(string $peristiwa, User $pelaku, int $sasaranId, string $keterangan, string $ip): void
-    {
-        if ($this->riwayatAkun !== null && $this->riwayatAkun->tersedia()) {
-            $this->riwayatAkun->catat($peristiwa, $pelaku->id, $sasaranId, $this->lingkup, $keterangan, $ip);
-        }
     }
 
     /**
@@ -260,21 +361,28 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         return $user ?? throw new GagalOrganisasi('User tidak ditemukan.');
     }
 
-    private function organisasi(ServerRequestInterface $request): ?Organisasi
+    /**
+     * @param array<mixed> $isi
+     * @return list<string>
+     */
+    private static function daftarTeks(array $isi, string $kunci): array
     {
-        $kode = $request->getAttribute('kode');
-
-        return is_string($kode) ? $this->kelola->cariKode($this->lingkup, $kode) : null;
+        return array_values(array_filter((array) ($isi[$kunci] ?? []), 'is_string'));
     }
 
-    /** Anggota aktif organisasi ini, atau admin website. Organisasi nonaktif hanya terlihat oleh admin website. */
-    private function bolehLihat(ServerRequestInterface $request, User $user, Organisasi $o): bool
+    /**
+     * @param array<mixed> $isi
+     * @return array<string, string>
+     */
+    private static function petaTeks(array $isi, string $kunci): array
     {
-        if ($this->adminWebsite($request)) {
-            return true;
+        $hasil = [];
+        foreach ((array) ($isi[$kunci] ?? []) as $nama => $nilai) {
+            if (is_string($nama) && is_string($nilai)) {
+                $hasil[$nama] = trim($nilai);
+            }
         }
-        $a = $o->aktif ? $this->kelola->keanggotaan($o->id, $user->id) : null;
 
-        return $a !== null && $a['aktif'];
+        return $hasil;
     }
 }
