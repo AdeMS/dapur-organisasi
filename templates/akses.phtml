@@ -72,7 +72,7 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
                 <dt class="col-sm-3">Peran modul</dt>
                 <dd class="col-sm-9">
 <?php if ($admin) : ?>
-                    Tidak perlu: admin organisasi memiliki semua izin.
+                    Tidak perlu: Admin Organisasi memiliki semua izin.
 <?php elseif ($a['peranTampil'] === []) : ?>
                     Belum ada.
 <?php else : ?>
@@ -170,7 +170,7 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
 <?php if ($asal === null) : ?>
                             <i class="bi bi-dash text-body-tertiary" aria-hidden="true"></i><span class="visually-hidden">tidak</span>
 <?php elseif ($asal === [PetaAkses::ASAL_ADMIN]) : ?>
-                            <i class="bi bi-shield-fill-check text-primary" title="Admin organisasi: semua izin" aria-hidden="true"></i><span class="visually-hidden">boleh, sebagai admin organisasi</span>
+                            <i class="bi bi-shield-fill-check text-primary" title="Admin Organisasi: semua izin" aria-hidden="true"></i><span class="visually-hidden">boleh, sebagai Admin Organisasi</span>
 <?php else : ?>
                             <i class="bi bi-check-lg text-success" title="Dari peran modul" aria-hidden="true"></i><span class="visually-hidden">boleh, dari peran modul</span>
 <?php endif ?>
@@ -182,7 +182,7 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
             </table>
         </div>
         <div class="card-footer small text-body-secondary d-flex gap-3 flex-wrap">
-            <span><i class="bi bi-shield-fill-check text-primary me-1"></i>admin organisasi (semua izin)</span>
+            <span><i class="bi bi-shield-fill-check text-primary me-1"></i>Admin Organisasi (semua izin)</span>
             <span><i class="bi bi-check-lg text-success me-1"></i>dari peran modul</span>
             <span><i class="bi bi-dash text-body-tertiary me-1"></i>tidak punya</span>
             <span class="ms-auto">Ketuk nama untuk melihat asal tiap hak.</span>
