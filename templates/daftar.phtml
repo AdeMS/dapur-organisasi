@@ -68,7 +68,7 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
     <div class="card mb-4">
         <div class="card-header fw-semibold"><i class="bi bi-person-workspace me-2"></i>Organisasi Saya</div>
 <?php if ($this->milik === [] && $this->tidakBerlaku === []) : ?>
-        <div class="card-body text-body-secondary">Anda belum menjadi anggota organisasi mana pun. Minta admin organisasi Anda mengundang email Anda.</div>
+        <div class="card-body text-body-secondary">Anda belum menjadi anggota organisasi mana pun. Minta Admin Organisasi organisasi Anda mengundang email Anda.</div>
 <?php else : ?>
         <ul class="list-group list-group-flush">
 <?php foreach ($this->milik as $m) : $o = $m['organisasi']; $aktif = $o->kode === $this->kodeAktif; ?>
@@ -98,8 +98,8 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
                     <span class="fw-semibold text-body-secondary"><?= $this->escapeHtml($o->nama) ?></span>
                     <div class="small text-body-secondary">
                         <?= $tangguh
-                            ? 'Keanggotaan Anda sedang ditangguhkan. Hubungi admin organisasi ini.'
-                            : 'Keanggotaan Anda berakhir ' . $this->escapeHtml((string) $t['berakhirTampil']) . '. Hubungi admin organisasi ini bila perlu diperpanjang.' ?>
+                            ? 'Keanggotaan Anda sedang ditangguhkan. Hubungi Admin Organisasi organisasi ini.'
+                            : 'Keanggotaan Anda berakhir ' . $this->escapeHtml((string) $t['berakhirTampil']) . '. Hubungi Admin Organisasi organisasi ini bila perlu diperpanjang.' ?>
                     </div>
                 </div>
                 <span class="badge <?= $tangguh ? 'text-bg-warning' : 'text-bg-danger' ?>"><?= $tangguh ? 'Ditangguhkan' : 'Berakhir' ?></span>
@@ -150,7 +150,7 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
                     <input class="form-control" id="orgInisial" name="inisial" maxlength="<?= KelolaOrganisasi::PANJANG_INISIAL_MAKS ?>" pattern="[\p{L}\p{N}.&amp;\-]+" title="Huruf, angka, titik, tanda hubung, atau &amp;, tanpa spasi" value="<?= $this->escapeHtmlAttr($this->formInisial ?? '') ?>" placeholder="Boleh kosong">
                 </div>
                 <div class="col-md-8">
-                    <label class="form-label" for="orgAdmin">Email admin pertama</label>
+                    <label class="form-label" for="orgAdmin">Email Admin Organisasi pertama</label>
                     <input class="form-control" id="orgAdmin" type="email" name="email_admin" value="<?= $this->escapeHtmlAttr($this->formEmail) ?>" placeholder="Kosongkan bila Anda sendiri">
                     <div class="form-text">Akun ini harus sudah punya akses ke website ini (halaman User).</div>
                 </div>
