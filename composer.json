@@ -34,7 +34,7 @@
         "adems/dapur-dashboard": "^2.16",
         "adems/dapur-database": "^1.3",
         "adems/dapur-email": "^1.1",
-        "adems/dapur-user": "^2.12",
+        "adems/dapur-user": "^2.15",
         "laminas/laminas-db": "^2.22",
         "laminas/laminas-diactoros": "^3.0",
         "psr/container": "^1.1 || ^2.0",
@@ -55,5 +55,12 @@
     },
     "scripts": {
         "test": "phpunit"
+    },
+    "extra": {
+        "dapur": {
+            "gabung": [
+                "AdeMS\\Dapur\\Organisasi\\PemindahOrganisasi"
+            ]
+        }
     }
 }
