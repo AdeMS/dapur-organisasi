@@ -10,6 +10,7 @@ melakukan apa yang diizinkan perannya.
 Yang diurus modul ini:
 
 - anggota masuk lewat **undangan** yang harus diterima dulu;
+- organisasi menyusun **peran sendiri** dari izin yang disediakan modul, dan menu mengikuti izin tiap anggota;
 - keanggotaan dan peran bisa diberi **masa berlaku**, dan anggota bisa **ditangguhkan** tanpa kehilangan perannya;
 - halaman **Siapa boleh apa** menunjukkan hak tiap anggota dan dari mana hak itu didapat;
 - undangan dan keanggotaan yang segera berakhir muncul di **lonceng** dashboard;
@@ -18,7 +19,7 @@ Yang diurus modul ini:
 ## Kebutuhan
 
 - PHP 8.2 sampai 8.5
-- Dapur AdeMS dengan [adems/dapur-dashboard](https://github.com/AdeMS/dapur-dashboard) 2.16 atau lebih baru (ikut
+- Dapur AdeMS dengan [adems/dapur-dashboard](https://github.com/AdeMS/dapur-dashboard) 2.19 atau lebih baru (ikut
   terpasang otomatis, bersama [adems/dapur-user](https://github.com/AdeMS/dapur-user),
   [adems/dapur-email](https://github.com/AdeMS/dapur-email), dan
   [adems/dapur-database](https://github.com/AdeMS/dapur-database))
@@ -29,7 +30,7 @@ Yang diurus modul ini:
 1. Tambahkan paket ke `composer.local.json` di folder inti Dapur, lalu jalankan `composer update`:
 
    ```json
-   { "require": { "adems/dapur-organisasi": "^1.1" } }
+   { "require": { "adems/dapur-organisasi": "^1.3" } }
    ```
 
 2. Aktifkan modulnya **sesudah** dashboard. Untuk satu website, di `config/website.php` website itu:
@@ -64,19 +65,19 @@ di dalam organisasi ada dua:
 
 | Peran | Hak |
 |---|---|
-| Admin | Mengubah data organisasi, mengundang/mengeluarkan anggota, mengatur peran; memiliki semua izin modul |
+| Admin Organisasi (`admin`) | Mengubah data organisasi, mengundang/mengeluarkan anggota, mengatur peran; memiliki semua izin modul |
 | Anggota | Hanya izin dari peran modul yang diberikan kepadanya |
 
 Setiap organisasi selalu punya paling sedikit satu **admin tetap**: admin yang aktif, tidak ditangguhkan, dan tanpa
 tanggal berakhir. Admin tetap terakhir tidak bisa dikeluarkan, diturunkan, ditangguhkan, atau diberi tanggal berakhir;
 jadikan anggota lain admin lebih dulu.
 
-Admin website (admin web dan admin super) boleh membuat organisasi, melihat dan mengelola semua organisasi di website
+Admin website (admin website dan admin super) boleh membuat organisasi, melihat dan mengelola semua organisasi di website
 itu, serta menonaktifkan organisasi.
 
 ### Mengundang anggota
 
-Orang tidak langsung menjadi anggota. Admin organisasi **mengundang** dengan email, sekaligus menentukan peran, peran
+Orang tidak langsung menjadi anggota. Admin Organisasi **mengundang** dengan email, sekaligus menentukan peran, peran
 modul, dan (bila perlu) sampai kapan keanggotaannya berlaku. Orang yang diundang melihat undangannya di lonceng dan di
 halaman Organisasi, lalu memilih **Terima** atau **Tolak**. Hak baru ada setelah undangan diterima.
 
@@ -105,7 +106,7 @@ untuk pegawai kontrak, magang, atau vendor dengan masa kerja tertentu.
 **Tangguhkan** menghentikan hak seorang anggota untuk sementara (cuti, penyelidikan) tanpa menghapus perannya;
 **Aktifkan lagi** mengembalikan semuanya seperti semula. Alasan penangguhan tercatat di riwayat.
 
-Seminggu sebelum keanggotaan atau peran modul berakhir, admin organisasi dan anggota yang bersangkutan diingatkan lewat
+Seminggu sebelum keanggotaan atau peran modul berakhir, Admin Organisasi dan anggota yang bersangkutan diingatkan lewat
 lonceng. Anggota yang keanggotaannya sedang tidak berlaku melihat sebabnya di halaman Organisasi.
 
 | Keadaan | Punya hak? | Peran tersimpan? |
@@ -118,9 +119,32 @@ lonceng. Anggota yang keanggotaannya sedang tidak berlaku melihat sebabnya di ha
 ### Siapa boleh apa
 
 Dari halaman organisasi, admin membuka **Siapa boleh apa** (`/organisasi/<kode>/akses`): tabel anggota dan izin per
-modul. Ketuk nama anggota untuk melihat semua izinnya beserta **asalnya** (sebagai admin organisasi, atau dari peran
+modul. Ketuk nama anggota untuk melihat semua izinnya beserta **asalnya** (sebagai Admin Organisasi, atau dari peran
 modul yang mana); ketuk judul kolom untuk melihat siapa saja yang memiliki satu izin. Halaman ini hanya menampilkan;
 peran tetap diubah di daftar anggota.
+
+### Peran buatan
+
+Di **Organisasi > Peran**, Admin Organisasi menyusun peran sendiri: nama, keterangan, dan centang izin per modul.
+Misalnya "Teknisi lapangan" yang boleh melihat dan mengubah aset, tetapi tidak mengimpor atau menghapusnya. Peran bawaan
+modul tidak bisa diubah, tetapi bisa disalin menjadi peran baru.
+
+- Peran buatan hanya berlaku di organisasi yang membuatnya.
+- Mengubah isinya **langsung berlaku** bagi semua pemegangnya.
+- Izin yang membutuhkan izin lain ikut mencentangnya (mengubah membutuhkan melihat).
+- Peran yang masih dipegang anggota atau ditawarkan di undangan yang menunggu tidak bisa dihapus.
+- Izin baru dari pembaruan modul **tidak** masuk sendiri; halaman Peran menandainya sampai peran itu disimpan lagi.
+
+### Menu mengikuti izin
+
+Halaman modul yang menulis kunci `'izin'` pada pendaftaran halamannya di dashboard hanya tampil di menu, dan hanya bisa
+dibuka, oleh anggota yang memiliki izin itu di **organisasi yang sedang dipakai**:
+
+```php
+'dashboard' => ['halaman' => [
+    ['rute' => 'kabel.impor', 'jalur' => '/impor', 'handler' => ImporHandler::class, 'izin' => 'kabel.aset.impor', 'menu' => [...]],
+]],
+```
 
 ### Organisasi aktif
 
@@ -160,7 +184,7 @@ Nama memakai awalan nama modul, huruf kecil, dipisah titik:
 ],
 ```
 
-Admin organisasi memberikan peran modul kepada anggota lewat **Atur peran modul…** di halaman organisasi. Database
+Admin Organisasi memberikan peran modul kepada anggota lewat **Atur peran modul…** di halaman organisasi. Database
 hanya menyimpan nama peran yang diberikan; daftar izin tiap peran tetap di kode modul, jadi memperbaiki izin sebuah
 peran cukup dengan memperbarui modulnya. Peran yang tidak lagi didaftarkan modul diabaikan.
 
@@ -169,6 +193,14 @@ Izin boleh ditulis dengan **label pendek**, yang dipakai sebagai judul kolom di 
 ```php
 'kabel.aset.lihat' => ['label' => 'Lihat aset', 'keterangan' => 'Melihat aset dan peta'],
 ```
+
+Kunci `butuh` menyebut izin lain yang harus ikut dimiliki. Saat menyusun peran buatan, izin itu ikut tercentang:
+
+```php
+'kabel.aset.ubah' => ['label' => 'Ubah aset', 'keterangan' => 'Menambah dan mengubah aset', 'butuh' => ['kabel.aset.lihat']],
+```
+
+Peran bawaan dan peran buatan sebuah organisasi dibaca dengan `KelolaOrganisasi::daftarIzin($organisasi->id)`.
 
 Di dalam handler, periksa izin sebelum menampilkan atau mengubah data:
 
@@ -196,10 +228,25 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 | `organisasi` | kode, lingkup, nama, nama singkat, inisial, aktif |
 | `organisasi_anggota` | organisasi, user, peran dasar, aktif (anggota yang dikeluarkan tetap disimpan, nonaktif), tanggal berakhir, waktu ditangguhkan |
 | `organisasi_peran` | peran modul tiap anggota, dengan tanggal berakhirnya |
+| `organisasi_peran_buatan` | peran yang disusun organisasi: nama, keterangan, izin yang dikenal saat terakhir disimpan. Pada anggota dan undangan dicatat sebagai `buatan:<kode>` |
+| `organisasi_peran_izin` | izin tiap peran buatan |
 | `organisasi_undangan` | undangan: siapa diundang, peran yang ditawarkan, status, batas menjawab |
 | `organisasi_riwayat` | perubahan organisasi, anggota, peran, dan undangan: siapa, kapan, apa |
 
 Akun yang dihapus otomatis keluar dari semua organisasinya.
+
+## Memperbarui dari 1.2 ke 1.3
+
+1. Naikkan versinya di `composer.local.json` menjadi `"adems/dapur-organisasi": "^1.3"`, lalu `composer update "adems/*"`.
+   Butuh `adems/dapur-dashboard` ^2.19.
+2. **Wajib:** `php dapur pasang` (atau `php dapur pasang --website=<domain>`). Yang ditambahkan: tabel
+   `organisasi_peran_buatan` dan `organisasi_peran_izin`. Tidak ada data yang diubah. Sebelum pasang, semuanya berjalan
+   seperti 1.2, tanpa peran buatan.
+3. Nama tampilan admin organisasi menjadi **Admin Organisasi**, supaya tidak tertukar dengan Admin Website. Nilai di
+   database tetap `admin`.
+
+Bagi penulis modul: peran seorang anggota kini bisa berupa `buatan:<kode>`. Pakai `Izin::boleh()` untuk memeriksa hak,
+bukan nama perannya.
 
 ## Memperbarui dari 1.1 ke 1.2
 
