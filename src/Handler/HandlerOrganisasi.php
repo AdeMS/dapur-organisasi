@@ -86,7 +86,7 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
     /** @param array<mixed> $isi */
     abstract protected function kirim(ServerRequestInterface $request, User $user, Sesi $sesi, array $isi): ResponseInterface;
 
-    /** Admin website ini (admin web atau admin super): boleh membuat organisasi dan mengelola semua organisasi. */
+    /** Admin website ini (admin website atau admin super): boleh membuat organisasi dan mengelola semua organisasi. */
     protected function adminWebsite(ServerRequestInterface $request): bool
     {
         return DaftarUser::peranAdmin($request->getAttribute(WajibMasukMiddleware::ATRIBUT_PERAN));
@@ -119,6 +119,12 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
     protected function alamatAkses(Organisasi $o): string
     {
         return $this->alamatDetail($o) . '/akses';
+    }
+
+    /** Halaman peran bawaan dan peran buatan sebuah organisasi. */
+    protected function alamatPeran(Organisasi $o): string
+    {
+        return $this->alamatDetail($o) . '/peran';
     }
 
     /** Organisasi dari kode di alamat, hanya bila terdaftar di website ini. */
@@ -170,7 +176,7 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
      */
     protected function tampilUndangan(array $u): array
     {
-        $izin = $this->kelola->daftarIzin();
+        $izin = $this->kelola->daftarIzinUntuk((int) $u['organisasi_id'], $u['peran_modul']);
 
         return $u + [
             'labelPeran'     => KelolaOrganisasi::LABEL_PERAN[$u['peran']] ?? $u['peran'],
