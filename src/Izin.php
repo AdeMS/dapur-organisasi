@@ -9,9 +9,9 @@ namespace AdeMS\Dapur\Organisasi;
  *
  *     if (! $izin->boleh($user->id, $organisasi, 'kabel.aset.ajukan')) { ... 403 ... }
  *
- * Syaratnya: organisasi aktif, user anggota aktif, lalu admin organisasi boleh semua izin yang terdaftar, sedangkan
- * anggota hanya izin dari peran modul yang diberikan kepadanya. Hasil per user per organisasi disimpan selama satu
- * permintaan.
+ * Syaratnya: organisasi aktif dan keanggotaan user berlaku (belum dikeluarkan, tidak ditangguhkan, belum berakhir), lalu
+ * admin organisasi boleh semua izin yang terdaftar, sedangkan anggota hanya izin dari peran modul yang diberikan
+ * kepadanya dan belum berakhir. Hasil per user per organisasi disimpan selama satu permintaan.
  */
 final class Izin
 {
@@ -37,7 +37,7 @@ final class Izin
 
         $hasil = [];
         $a     = $organisasi->aktif ? $this->kelola->keanggotaan($organisasi->id, $userId) : null;
-        if ($a !== null && $a['aktif']) {
+        if ($a !== null && $a['berlaku']) {
             $daftar = $this->kelola->daftarIzin();
             $hasil  = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN ? array_keys($daftar->izin) : $daftar->izinDari($a['peran_modul']);
         }
@@ -49,6 +49,6 @@ final class Izin
     {
         $a = $organisasi->aktif ? $this->kelola->keanggotaan($organisasi->id, $userId) : null;
 
-        return $a !== null && $a['aktif'] && $a['peran'] === KelolaOrganisasi::PERAN_ADMIN;
+        return $a !== null && $a['berlaku'] && $a['peran'] === KelolaOrganisasi::PERAN_ADMIN;
     }
 }
