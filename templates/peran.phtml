@@ -1,0 +1,178 @@
+<?php
+/**
+ * Peran sebuah organisasi (PeranHandler): daftar peran buatan dan peran bawaan modul, atau form satu peran buatan.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var array<string, array<string, array{label: string, modul: string, izin: list<string>, keterangan: string}>> $bawaan modul => peran
+ * @var list<array<string, mixed>> $buatan   hasil KelolaPeran::daftar()
+ * @var array<string, array{label: string, izin: array<string, string>}> $modul awalan => [label, izin => keterangan]
+ * @var array<string, string> $labelIzin
+ * @var array<string, list<string>> $butuh   izin => izin lain yang dibutuhkannya
+ * @var array<string, mixed>|null $form      null = daftar; kode '' = peran baru
+ * @var bool $tersedia
+ * @var string $pesanPasang
+ * @var string $alamatDetail
+ * @var string $alamatPeran
+ * @var string|null $pesan
+ * @var string|null $galat
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+$o = $this->organisasi;
+$f = $this->form;
+$this->headTitle(($f === null ? 'Peran' : ($f['kode'] === '' ? 'Peran Baru' : 'Ubah Peran')) . ' · ' . $o->nama);
+$csrf   = '<input type="hidden" name="' . $this->escapeHtmlAttr($this->fieldCsrf) . '" value="' . $this->escapeHtmlAttr($this->tokenCsrf) . '">';
+$aksi   = $this->escapeHtmlAttr($this->alamatPeran);
+$tautan = fn (array $q): string => $this->escapeHtmlAttr($this->alamatPeran . '?' . http_build_query($q));
+$banyakModul = count($this->modul) > 1;
+$lencana = function (array $izin) use ($banyakModul): string {
+    $hasil = '';
+    foreach ($this->modul as $m) {
+        foreach ($m['izin'] as $nama => $keterangan) {
+            if (in_array($nama, $izin, true)) {
+                $hasil .= ' <span class="badge text-bg-light border fw-normal" title="' . $this->escapeHtmlAttr($keterangan) . '">'
+                    . $this->escapeHtml(($banyakModul ? $m['label'] . ': ' : '') . $this->labelIzin[$nama]) . '</span>';
+            }
+        }
+    }
+
+    return $hasil;
+};
+$nama = static fn (array $orang): string => implode(', ', array_slice($orang, 0, 3)) . (count($orang) > 3 ? ', dan ' . (count($orang) - 3) . ' lainnya' : '');
+?>
+<div class="container py-4">
+    <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $this->escapeHtmlAttr($f === null ? $this->alamatDetail : $this->alamatPeran) ?>"><i class="bi bi-arrow-left me-1"></i><?= $f === null ? $this->escapeHtml($o->namaPendek()) : 'Peran' ?></a></nav>
+    <div class="card mb-4">
+        <div class="card-body py-3 d-flex align-items-center gap-2 flex-wrap">
+            <div class="flex-grow-1">
+                <h1 class="h4 mb-0"><i class="bi bi-person-badge me-2"></i><?= $f === null ? 'Peran' : ($f['kode'] === '' ? 'Peran Baru' : 'Ubah Peran') ?></h1>
+                <div class="small text-body-secondary"><?= $this->escapeHtml($o->nama) ?> · peran adalah kumpulan izin yang diberikan kepada anggota.</div>
+            </div>
+<?php if ($f === null && $this->tersedia && $this->modul !== []) : ?>
+            <a class="btn btn-sm btn-success fw-semibold" href="<?= $tautan(['baru' => 1]) ?>"><i class="bi bi-plus-lg me-1"></i>Peran baru</a>
+<?php endif ?>
+        </div>
+    </div>
+<?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
+<?php if (! $this->tersedia) : ?>
+    <div class="alert alert-warning"><?= $this->escapeHtml($this->pesanPasang) ?></div>
+<?php endif ?>
+<?php if ($this->modul === []) : ?>
+    <div class="card"><div class="card-body text-body-secondary">Belum ada modul di website ini yang mendaftarkan izin.</div></div>
+
+<?php elseif ($f !== null) : $dipakai = count($f['anggota']); ?>
+    <form method="post" action="<?= $aksi ?>" class="card" id="orgPeranForm" autocomplete="off"><?= $csrf ?>
+        <input type="hidden" name="aksi" value="simpan"><input type="hidden" name="kode" value="<?= $this->escapeHtmlAttr($f['kode']) ?>">
+        <div class="card-body">
+<?php if ($dipakai > 0) : ?>
+            <div class="alert alert-info small"><i class="bi bi-people me-1"></i>Diberikan kepada <?= $dipakai ?> anggota: <?= $this->escapeHtml($nama($f['anggota'])) ?>. Perubahan langsung berlaku bagi mereka.</div>
+<?php endif ?>
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <label class="form-label" for="peranNama">Nama peran</label>
+                    <input class="form-control" id="peranNama" name="nama" required maxlength="<?= AdeMS\Dapur\Organisasi\KelolaPeran::PANJANG_NAMA_MAKS ?>" value="<?= $this->escapeHtmlAttr($f['nama']) ?>" placeholder="mis. Teknisi lapangan">
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label" for="peranKet">Keterangan</label>
+                    <input class="form-control" id="peranKet" name="keterangan" maxlength="<?= AdeMS\Dapur\Organisasi\KelolaPeran::PANJANG_KETERANGAN_MAKS ?>" value="<?= $this->escapeHtmlAttr($f['keterangan']) ?>" placeholder="Boleh kosong">
+                </div>
+            </div>
+<?php foreach ($this->modul as $m) : ?>
+            <fieldset class="mt-4">
+                <legend class="h6 text-uppercase text-body-secondary"><?= $this->escapeHtml($m['label']) ?></legend>
+<?php foreach ($m['izin'] as $i => $keterangan) : $id = 'izin-' . preg_replace('/[^a-z0-9]/', '-', $i); ?>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" name="izin[]" value="<?= $this->escapeHtmlAttr($i) ?>" id="<?= $this->escapeHtmlAttr($id) ?>" data-butuh="<?= $this->escapeHtmlAttr(implode(' ', $this->butuh[$i] ?? [])) ?>"<?= in_array($i, $f['izin'], true) ? ' checked' : '' ?>>
+                    <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml($this->labelIzin[$i]) ?><?= in_array($i, $f['izin_baru'], true) ? ' <span class="badge text-bg-warning">Baru</span>' : '' ?>
+<?php if ($keterangan !== $this->labelIzin[$i]) : ?>
+                        <span class="d-block small text-body-secondary"><?= $this->escapeHtml($keterangan) ?></span>
+<?php endif ?>
+                    </label>
+                </div>
+<?php endforeach ?>
+            </fieldset>
+<?php endforeach ?>
+            <div class="form-text">Izin yang membutuhkan izin lain ikut mencentangnya.</div>
+        </div>
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <a class="btn btn-secondary" href="<?= $aksi ?>">Batal</a>
+            <button class="btn btn-success fw-semibold">Simpan</button>
+        </div>
+    </form>
+<script>
+(() => {
+    // Mencentang izin ikut mencentang yang dibutuhkannya; melepasnya ikut melepas izin yang bergantung padanya.
+    const kotak = [...document.querySelectorAll('#orgPeranForm input[name="izin[]"]')];
+    const butuh = (k) => k.dataset.butuh ? k.dataset.butuh.split(' ') : [];
+    const pasang = (k) => butuh(k).forEach((n) => kotak.filter((x) => x.value === n && !x.checked).forEach((x) => { x.checked = true; pasang(x); }));
+    const lepas = (k) => kotak.filter((x) => x.checked && butuh(x).includes(k.value)).forEach((x) => { x.checked = false; lepas(x); });
+    kotak.forEach((k) => k.addEventListener('change', () => (k.checked ? pasang : lepas)(k)));
+})();
+</script>
+
+<?php else : ?>
+    <div class="card mb-4">
+        <div class="card-header fw-semibold">Peran buatan</div>
+<?php if ($this->buatan === []) : ?>
+        <div class="card-body text-body-secondary">Belum ada. Susun peran sendiri bila peran bawaan di bawah terlalu luas atau terlalu sempit, misalnya Teknisi lapangan yang hanya melihat dan mengubah aset.</div>
+<?php else : ?>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->buatan as $p) : ?>
+            <li class="list-group-item py-3">
+                <div class="d-flex align-items-start gap-2">
+                    <div class="flex-grow-1" style="min-width: 0">
+                        <div class="fw-semibold text-break"><?= $this->escapeHtml($p['nama']) ?></div>
+<?php if ($p['keterangan'] !== '') : ?>
+                        <div class="small text-body-secondary text-break"><?= $this->escapeHtml($p['keterangan']) ?></div>
+<?php endif ?>
+                    </div>
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-link link-secondary p-1" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Tindakan untuk <?= $this->escapeHtmlAttr($p['nama']) ?>"><i class="bi bi-three-dots-vertical"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="<?= $tautan(['ubah' => $p['kode']]) ?>"><i class="bi bi-pencil me-2"></i>Ubah</a></li>
+                            <li><a class="dropdown-item" href="<?= $tautan(['baru' => 1, 'dari' => $p['peran']]) ?>"><i class="bi bi-copy me-2"></i>Salin jadi peran baru</a></li>
+                            <li>
+                                <form method="post" action="<?= $aksi ?>"><?= $csrf ?><input type="hidden" name="aksi" value="hapus"><input type="hidden" name="kode" value="<?= $this->escapeHtmlAttr($p['kode']) ?>">
+                                    <button class="dropdown-item text-danger" data-judul="Hapus Peran" data-tombol="Hapus" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Hapus peran <b>' . $this->escapeHtml($p['nama']) . '</b>? Peran yang masih dipakai tidak bisa dihapus.') ?>"><i class="bi bi-trash me-2"></i>Hapus</button>
+                                </form>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+                <div class="mt-2"><?= $lencana($p['izin']) ?></div>
+                <div class="small text-body-secondary mt-2"><i class="bi bi-people me-1"></i><?= $p['anggota'] === [] ? 'Belum diberikan kepada anggota' : count($p['anggota']) . ' anggota: ' . $this->escapeHtml($nama($p['anggota'])) ?><?= $p['undangan'] !== [] ? ' · ditawarkan di ' . count($p['undangan']) . ' undangan' : '' ?></div>
+<?php if ($p['izin_baru'] !== []) : ?>
+                <div class="small text-warning-emphasis mt-1"><i class="bi bi-stars me-1"></i>Ada <?= count($p['izin_baru']) ?> izin baru dari pembaruan modul yang belum dipertimbangkan. <a href="<?= $tautan(['ubah' => $p['kode']]) ?>">Periksa</a></div>
+<?php endif ?>
+            </li>
+<?php endforeach ?>
+        </ul>
+<?php endif ?>
+    </div>
+<?php foreach ($this->bawaan as $modul => $daftar) : ?>
+    <div class="card mb-4">
+        <div class="card-header fw-semibold">Peran bawaan <?= $this->escapeHtml($modul) ?></div>
+        <ul class="list-group list-group-flush">
+<?php foreach ($daftar as $kunci => $p) : ?>
+            <li class="list-group-item py-3">
+                <div class="d-flex align-items-start gap-2 flex-wrap">
+                    <div class="flex-grow-1">
+                        <div class="fw-semibold"><?= $this->escapeHtml($p['label']) ?></div>
+<?php if ($p['keterangan'] !== '') : ?>
+                        <div class="small text-body-secondary"><?= $this->escapeHtml($p['keterangan']) ?></div>
+<?php endif ?>
+                    </div>
+<?php if ($this->tersedia) : ?>
+                    <a class="btn btn-sm btn-outline-secondary" href="<?= $tautan(['baru' => 1, 'dari' => $kunci]) ?>"><i class="bi bi-copy me-1"></i>Salin jadi peran baru</a>
+<?php endif ?>
+                </div>
+                <div class="mt-2"><?= $lencana($p['izin']) ?></div>
+            </li>
+<?php endforeach ?>
+        </ul>
+    </div>
+<?php endforeach ?>
+    <p class="small text-body-secondary">Admin Organisasi memiliki semua izin, jadi tidak perlu diberi peran. Peran bawaan mengikuti modulnya dan tidak bisa diubah.</p>
+<?php endif ?>
+</div>
+<?= $this->partial('organisasi::dialog') ?>
