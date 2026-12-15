@@ -7,11 +7,20 @@ Dengan modul ini, satu website bisa dipakai beberapa perusahaan sekaligus. Conto
 vendor maintenance, calon penyewa, dan dinas masing-masing punya organisasi sendiri, dan setiap anggota hanya bisa
 melakukan apa yang diizinkan perannya.
 
+Yang diurus modul ini:
+
+- anggota masuk lewat **undangan** yang harus diterima dulu;
+- keanggotaan dan peran bisa diberi **masa berlaku**, dan anggota bisa **ditangguhkan** tanpa kehilangan perannya;
+- halaman **Siapa boleh apa** menunjukkan hak tiap anggota dan dari mana hak itu didapat;
+- undangan dan keanggotaan yang segera berakhir muncul di **lonceng** dashboard;
+- semua perubahan tercatat di **riwayat** organisasi.
+
 ## Kebutuhan
 
 - PHP 8.2 sampai 8.5
 - Dapur AdeMS dengan [adems/dapur-dashboard](https://github.com/AdeMS/dapur-dashboard) 2.16 atau lebih baru (ikut
-  terpasang otomatis, bersama [adems/dapur-user](https://github.com/AdeMS/dapur-user) dan
+  terpasang otomatis, bersama [adems/dapur-user](https://github.com/AdeMS/dapur-user),
+  [adems/dapur-email](https://github.com/AdeMS/dapur-email), dan
   [adems/dapur-database](https://github.com/AdeMS/dapur-database))
 - Database MySQL/MariaDB, PostgreSQL, atau SQLite
 
@@ -20,7 +29,7 @@ melakukan apa yang diizinkan perannya.
 1. Tambahkan paket ke `composer.local.json` di folder inti Dapur, lalu jalankan `composer update`:
 
    ```json
-   { "require": { "adems/dapur-organisasi": "^1.0" } }
+   { "require": { "adems/dapur-organisasi": "^1.1" } }
    ```
 
 2. Aktifkan modulnya **sesudah** dashboard. Untuk satu website, di `config/website.php` website itu:
@@ -55,25 +64,63 @@ di dalam organisasi ada dua:
 
 | Peran | Hak |
 |---|---|
-| Admin | Mengubah data organisasi, menambah/mengeluarkan anggota, mengatur peran; memiliki semua izin modul |
+| Admin | Mengubah data organisasi, mengundang/mengeluarkan anggota, mengatur peran; memiliki semua izin modul |
 | Anggota | Hanya izin dari peran modul yang diberikan kepadanya |
 
-Setiap organisasi selalu punya paling sedikit satu admin: admin terakhir tidak bisa dikeluarkan atau diturunkan.
+Setiap organisasi selalu punya paling sedikit satu **admin tetap**: admin yang aktif, tidak ditangguhkan, dan tanpa
+tanggal berakhir. Admin tetap terakhir tidak bisa dikeluarkan, diturunkan, ditangguhkan, atau diberi tanggal berakhir;
+jadikan anggota lain admin lebih dulu.
 
 Admin website (admin web dan admin super) boleh membuat organisasi, melihat dan mengelola semua organisasi di website
 itu, serta menonaktifkan organisasi.
 
-### Menambah anggota
+### Mengundang anggota
 
-Admin organisasi menambah anggota dengan email:
+Orang tidak langsung menjadi anggota. Admin organisasi **mengundang** dengan email, sekaligus menentukan peran, peran
+modul, dan (bila perlu) sampai kapan keanggotaannya berlaku. Orang yang diundang melihat undangannya di lonceng dan di
+halaman Organisasi, lalu memilih **Terima** atau **Tolak**. Hak baru ada setelah undangan diterima.
 
-- **akun yang sudah ada** langsung menjadi anggota; bila akun itu belum punya akses ke website ini, akses sebagai
-  anggota website diberikan sekalian (tercatat di riwayat akun dapur-user);
-- **email yang belum terdaftar** dibuatkan akun dan dikirimi undangan untuk membuat kata sandi (berlaku 48 jam).
-  Ini butuh pengiriman email aktif ([adems/dapur-email](https://github.com/AdeMS/dapur-email)); tanpa itu, admin website
-  membuat akunnya lebih dulu di halaman User.
+- **Akun yang sudah ada** dikabari lewat lonceng, dan lewat email bila pengiriman email aktif
+  ([adems/dapur-email](https://github.com/AdeMS/dapur-email)). Bila akun itu belum punya akses ke website ini, akses
+  sebagai anggota website diberikan saat diundang agar ia bisa masuk dan menjawab (tercatat di riwayat akun dapur-user).
+- **Email yang belum terdaftar** dibuatkan akun dan dikirimi tautan membuat kata sandi (berlaku 48 jam); sesudah masuk
+  ia menjawab undangannya. Ini butuh pengiriman email aktif; tanpa itu, admin website membuat akunnya lebih dulu di
+  halaman User.
+- Undangan bisa dijawab selama **14 hari**, lalu kedaluwarsa sendiri. Admin bisa **membatalkan** undangan yang menunggu
+  dan **mengirim ulang** undangan yang menunggu atau kedaluwarsa.
+- Satu orang hanya punya satu undangan yang menunggu per organisasi.
+- Pengundang dikabari di lonceng saat undangannya diterima atau ditolak.
+- Admin website yang belum menjadi anggota cukup mengundang emailnya sendiri: ia langsung menjadi anggota.
 
-Batasan domain email website (`'user' => ['domain_email' => [...]]`) tetap berlaku.
+Batasan domain email website (`'user' => ['domain_email' => [...]]`) tetap berlaku untuk akses baru. Akses ke website
+tidak dicabut otomatis bila undangan ditolak atau anggota dikeluarkan; admin website mengaturnya di halaman User.
+
+### Masa berlaku dan penangguhan
+
+Keanggotaan dan tiap peran modul boleh diberi **tanggal berakhir**: hari terakhir berlaku, dihitung menurut zona waktu
+website (`'user' => ['zona_waktu' => ...]`). Lewat tanggal itu haknya berhenti sendiri, tanpa ada yang perlu
+dijalankan. Anggotanya tetap terdaftar dengan tanda **Berakhir**, dan admin bisa memperpanjangnya kapan saja. Ini cocok
+untuk pegawai kontrak, magang, atau vendor dengan masa kerja tertentu.
+
+**Tangguhkan** menghentikan hak seorang anggota untuk sementara (cuti, penyelidikan) tanpa menghapus perannya;
+**Aktifkan lagi** mengembalikan semuanya seperti semula. Alasan penangguhan tercatat di riwayat.
+
+Seminggu sebelum keanggotaan atau peran modul berakhir, admin organisasi dan anggota yang bersangkutan diingatkan lewat
+lonceng. Anggota yang keanggotaannya sedang tidak berlaku melihat sebabnya di halaman Organisasi.
+
+| Keadaan | Punya hak? | Peran tersimpan? |
+|---|---|---|
+| Aktif | ya | ya |
+| Ditangguhkan | tidak | ya |
+| Berakhir | tidak | ya |
+| Dikeluarkan | tidak | tidak |
+
+### Siapa boleh apa
+
+Dari halaman organisasi, admin membuka **Siapa boleh apa** (`/organisasi/<kode>/akses`): tabel anggota dan izin per
+modul. Ketuk nama anggota untuk melihat semua izinnya beserta **asalnya** (sebagai admin organisasi, atau dari peran
+modul yang mana); ketuk judul kolom untuk melihat siapa saja yang memiliki satu izin. Halaman ini hanya menampilkan;
+peran tetap diubah di daftar anggota.
 
 ### Organisasi aktif
 
@@ -117,6 +164,12 @@ Admin organisasi memberikan peran modul kepada anggota lewat **Atur peran modulâ
 hanya menyimpan nama peran yang diberikan; daftar izin tiap peran tetap di kode modul, jadi memperbaiki izin sebuah
 peran cukup dengan memperbarui modulnya. Peran yang tidak lagi didaftarkan modul diabaikan.
 
+Izin boleh ditulis dengan **label pendek**, yang dipakai sebagai judul kolom di halaman Siapa boleh apa:
+
+```php
+'kabel.aset.lihat' => ['label' => 'Lihat aset', 'keterangan' => 'Melihat aset dan peta'],
+```
+
 Di dalam handler, periksa izin sebelum menampilkan atau mengubah data:
 
 ```php
@@ -126,7 +179,9 @@ if (! $izin->boleh($user->id, $organisasi, 'kabel.aset.ajukan')) {
 }
 ```
 
-Izin hanya berlaku bila organisasinya aktif dan user masih anggota aktif.
+Izin hanya berlaku bila organisasinya aktif dan keanggotaan user berlaku: belum dikeluarkan, tidak ditangguhkan, dan
+belum berakhir. Peran modul yang sudah berakhir tidak dihitung. Modul tidak perlu memeriksa hal-hal itu sendiri;
+cukup `Izin::boleh()`.
 
 > Konsep ini dikenal sebagai **RBAC** (*role-based access control*): hak diberikan lewat peran, bukan satu per satu
 > kepada user. Lihat juga pola [ConfigProvider di Laminas](https://docs.laminas.dev/laminas-config-aggregator/) yang
@@ -139,11 +194,40 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 | Tabel | Isi |
 |---|---|
 | `organisasi` | kode, lingkup, nama, nama singkat, inisial, aktif |
-| `organisasi_anggota` | organisasi, user, peran dasar, aktif (anggota yang dikeluarkan tetap disimpan, nonaktif) |
-| `organisasi_peran` | peran modul tiap anggota |
-| `organisasi_riwayat` | perubahan organisasi, anggota, dan peran: siapa, kapan, apa |
+| `organisasi_anggota` | organisasi, user, peran dasar, aktif (anggota yang dikeluarkan tetap disimpan, nonaktif), tanggal berakhir, waktu ditangguhkan |
+| `organisasi_peran` | peran modul tiap anggota, dengan tanggal berakhirnya |
+| `organisasi_undangan` | undangan: siapa diundang, peran yang ditawarkan, status, batas menjawab |
+| `organisasi_riwayat` | perubahan organisasi, anggota, peran, dan undangan: siapa, kapan, apa |
 
 Akun yang dihapus otomatis keluar dari semua organisasinya.
+
+## Memperbarui dari 1.0 ke 1.1
+
+1. Naikkan versinya di `composer.local.json` menjadi `"adems/dapur-organisasi": "^1.1"`, lalu `composer update`.
+2. **Wajib:** perbarui tabelnya dari folder inti: `php dapur pasang` (atau `php dapur pasang --website=<domain>`).
+   Yang ditambahkan: tabel `organisasi_undangan`, kolom `berakhir` dan `ditangguhkan_pada` di `organisasi_anggota`,
+   kolom `berakhir` di `organisasi_peran`. Tidak ada data yang diubah atau dihapus.
+3. Hapus cache konfigurasi: `composer clear-config-cache`.
+
+Sebelum langkah 2 dijalankan, organisasi tetap berjalan seperti 1.0 (anggota dan izin yang ada tidak terganggu);
+hanya mengundang, masa berlaku, dan penangguhan yang belum bisa dipakai, dan halaman organisasi menampilkan
+pengingatnya.
+
+Yang berubah bagi pemakai:
+
+- **Menambah anggota kini lewat undangan.** Anggota lama tidak terpengaruh.
+- Email anggota yang tampil di halaman organisasi adalah email yang dipilih user untuk website itu (bila ada), bukan
+  selalu email utamanya.
+
+Yang berubah bagi penulis modul:
+
+- `KelolaOrganisasi::keanggotaan()` kini juga mengembalikan `berlaku`, `status`, `berakhir`, `ditangguhkan`, dan
+  `peran_rinci`; `peran_modul` hanya berisi peran yang sedang berlaku. Kunci `aktif` tetap berarti "belum
+  dikeluarkan", jadi untuk memeriksa hak pakailah `berlaku`, atau lebih baik `Izin::boleh()`.
+- `Izin::boleh()`, `Izin::izinUser()`, dan `OrganisasiAktif::untuk()` tidak berubah bentuknya, tetapi kini hanya
+  menghitung keanggotaan yang berlaku.
+- `KelolaOrganisasi::tambahAnggota()` masih ada untuk menjadikan anggota tanpa undangan (admin pertama, perintah
+  terminal); halaman organisasi tidak memakainya lagi untuk orang lain. Undangan ada di kelas `KelolaUndangan`.
 
 ## Lisensi
 
