@@ -1,0 +1,74 @@
+<?php
+/**
+ * Jendela konfirmasi bersama (pengganti confirm() browser), sama dengan halaman Aset dan Berkas. Tombol di dalam form
+ * yang punya data-konfirmasi ditanyakan dulu, baru formnya dikirim:
+ *
+ *     <button data-judul="Keluarkan Anggota" data-tombol="Keluarkan" data-bahaya="1" data-konfirmasi="...HTML aman...">
+ *
+ * Pesan berupa HTML yang sudah di-escape di server.
+ */
+?>
+<div class="modal fade" id="dapurDialog" tabindex="-1" aria-labelledby="dapurDialogJudul" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="dapurDialogForm" autocomplete="off">
+            <div class="modal-header"><h2 class="modal-title h5" id="dapurDialogJudul"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+            <div class="modal-body"><div id="dapurDialogPesan"></div></div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-success fw-semibold" id="dapurDialogYa"></button></div>
+        </form>
+    </div>
+</div>
+<script>
+(() => {
+    const el = document.getElementById('dapurDialog');
+    const ya = document.getElementById('dapurDialogYa');
+    let selesai = null;
+    el.style.zIndex = '1065';
+    el.addEventListener('show.bs.modal', () => setTimeout(() => {
+        const latar = document.querySelectorAll('.modal-backdrop');
+        if (latar.length > 1) {
+            latar[latar.length - 1].style.zIndex = '1060';
+        }
+    }));
+    el.addEventListener('shown.bs.modal', () => ya.focus());
+    el.addEventListener('hidden.bs.modal', () => {
+        if (document.querySelector('.modal.show')) {
+            document.body.classList.add('modal-open');
+        }
+        if (selesai) { const s = selesai; selesai = null; s(false); }
+    });
+    document.getElementById('dapurDialogForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const s = selesai;
+        selesai = null;
+        bootstrap.Modal.getOrCreateInstance(el).hide();
+        s?.(true);
+    });
+    const dialog = ({ judul = 'Konfirmasi', pesan = '', tombol = 'Ya', bahaya = false }) => new Promise((hasil) => {
+        selesai = hasil;
+        document.getElementById('dapurDialogJudul').textContent = judul;
+        document.getElementById('dapurDialogPesan').innerHTML = pesan;
+        ya.textContent = tombol;
+        ya.className = 'btn fw-semibold ' + (bahaya ? 'btn-danger' : 'btn-success');
+        bootstrap.Modal.getOrCreateInstance(el).show();
+    });
+
+    // Tombol dalam form dengan data-konfirmasi: tanyakan dulu, baru kirim form.
+    document.addEventListener('click', async (e) => {
+        const tombol = e.target.closest('[data-konfirmasi]');
+        if (!tombol) {
+            return;
+        }
+        e.preventDefault();
+        const form = tombol.closest('form');
+        const ok = await dialog({
+            judul: tombol.dataset.judul || 'Konfirmasi',
+            pesan: tombol.dataset.konfirmasi,
+            tombol: tombol.dataset.tombol || 'Ya',
+            bahaya: tombol.dataset.bahaya === '1',
+        });
+        if (ok && form) {
+            form.submit();
+        }
+    });
+})();
+</script>
