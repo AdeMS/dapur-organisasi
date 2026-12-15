@@ -11,6 +11,9 @@ final class NamaTabel
     public readonly string $anggota;
     public readonly string $peran;
     public readonly string $riwayat;
+    /** Peran yang disusun sendiri oleh organisasi, dan izin-izinnya. */
+    public readonly string $peranBuatan;
+    public readonly string $peranIzin;
     public readonly string $undangan;
     /** Tabel akun dari adems/dapur-user, beserta akses per website dan email-emailnya. */
     public readonly string $user;
@@ -23,6 +26,8 @@ final class NamaTabel
         $this->organisasi = $awalan . 'organisasi';
         $this->anggota    = $awalan . 'organisasi_anggota';
         $this->peran      = $awalan . 'organisasi_peran';
+        $this->peranBuatan = $awalan . 'organisasi_peran_buatan';
+        $this->peranIzin  = $awalan . 'organisasi_peran_izin';
         $this->riwayat    = $awalan . 'organisasi_riwayat';
         $this->undangan   = $awalan . 'organisasi_undangan';
         $this->user       = $awalan . 'user';
