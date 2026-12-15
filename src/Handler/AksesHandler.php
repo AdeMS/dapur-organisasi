@@ -36,7 +36,7 @@ final class AksesHandler extends HandlerOrganisasi
             return $this->penyaji->halaman('organisasi::tidak-ada', $request, ['alamat' => $this->alamat], 403);
         }
 
-        $daftar  = $this->kelola->daftarIzin();
+        $daftar  = $this->kelola->daftarIzin($o->id);
         $modul   = $daftar->izinPerModul();
         $kini    = $this->kelola->hariIni();
         $susunan = array_map(static fn (array $a): array => $a + [
@@ -51,6 +51,7 @@ final class AksesHandler extends HandlerOrganisasi
             'organisasi'   => $o,
             'alamat'       => $this->alamat,
             'alamatDetail' => $this->alamatDetail($o),
+            'alamatPeran'   => $this->alamatPeran($o),
             'alamatAkses'  => $this->alamatAkses($o),
             'modul'        => $modul,
             'pilihModul'   => $pilih,
