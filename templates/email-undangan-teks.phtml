@@ -1,0 +1,25 @@
+<?php
+/**
+ * Email undangan bergabung ke organisasi (teks biasa).
+ *
+ * @var string $nama
+ * @var string $organisasi
+ * @var string $pengundang
+ * @var string $peran
+ * @var string $namaWebsite
+ * @var string $tautan
+ * @var string $sampai
+ * @var string|null $berakhir
+ */
+?>
+Halo <?= $this->nama ?>,
+
+<?= $this->pengundang ?> mengundang Anda bergabung ke organisasi <?= $this->organisasi ?> di <?= $this->namaWebsite ?> sebagai <?= $this->peran ?><?= $this->berakhir !== null ? ', berlaku sampai ' . $this->berakhir : '' ?>.
+
+Anda belum menjadi anggota. Masuk dengan akun Anda, lalu terima atau tolak undangan ini di halaman Organisasi:
+
+<?= $this->tautan ?>
+
+
+Undangan bisa dijawab sampai <?= $this->sampai ?>.
+Bila Anda tidak mengenal pengirim undangan ini, abaikan saja email ini atau tolak undangannya.
