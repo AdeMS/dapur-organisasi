@@ -17,7 +17,10 @@ use AdeMS\Dapur\Database\SkemaModul;
  *   modul di konfigurasi, bukan di database;
  * - organisasi_riwayat: perubahan organisasi, anggota, dan peran (siapa, kapan, apa);
  * - organisasi_undangan: undangan menjadi anggota yang menunggu jawaban orang yang diundang (terima atau tolak),
- *   beserta peran dan masa berlaku yang akan diberikan.
+ *   beserta peran dan masa berlaku yang akan diberikan;
+ * - organisasi_hubungan: akses melihat data yang diberikan satu organisasi (pemberi) ke organisasi lain (penerima) di
+ *   website yang sama. Bagian mana yang dibuka dicatat modulnya (CakupanHubungan), bukan di sini;
+ * - organisasi_hubungan_anggota: orang di pihak penerima yang boleh memakainya, selain Admin Organisasinya.
  *
  * Satu user boleh menjadi anggota beberapa organisasi. Nama organisasi punya dua bentuk pendek yang boleh kosong:
  * nama singkat (mis. Contoh) dan inisial (mis. CJN). Kolom logo berisi kode gambarnya (lihat LogoOrganisasi).
@@ -142,6 +145,38 @@ final class OrganisasiSkema implements SkemaModul
                 CONSTRAINT {$q($t->undangan . '_user_fk')} FOREIGN KEY (user_id) REFERENCES {$q($t->user)} (id) ON DELETE CASCADE,
                 CONSTRAINT {$q($t->undangan . '_pengundang_fk')} FOREIGN KEY (pengundang_id) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL
             ){$akhir}",
+            $t->hubungan => "CREATE TABLE {$q($t->hubungan)} (
+                id {$id},
+                kode CHAR(22) NOT NULL,
+                pemberi_id {$ref} NOT NULL,
+                penerima_id {$ref} NOT NULL,
+                modul VARCHAR(40) NOT NULL,
+                jenis VARCHAR(40) NOT NULL,
+                tingkat VARCHAR(40) NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'menunggu',
+                berakhir DATE NULL,
+                catatan VARCHAR(255) NULL,
+                dibuat_oleh {$ref} NULL,
+                dibuat_pada DATETIME NOT NULL,
+                kedaluwarsa_pada DATETIME NOT NULL,
+                diputuskan_oleh {$ref} NULL,
+                diputuskan_pada DATETIME NULL,
+                diubah_pada DATETIME NULL,
+                terakhir_dipakai DATETIME NULL,
+                CONSTRAINT {$q($t->hubungan . '_kode_unik')} UNIQUE (kode),
+                CONSTRAINT {$q($t->hubungan . '_pemberi_fk')} FOREIGN KEY (pemberi_id) REFERENCES {$q($t->organisasi)} (id) ON DELETE CASCADE,
+                CONSTRAINT {$q($t->hubungan . '_penerima_fk')} FOREIGN KEY (penerima_id) REFERENCES {$q($t->organisasi)} (id) ON DELETE CASCADE,
+                CONSTRAINT {$q($t->hubungan . '_oleh_fk')} FOREIGN KEY (dibuat_oleh) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL,
+                CONSTRAINT {$q($t->hubungan . '_putus_fk')} FOREIGN KEY (diputuskan_oleh) REFERENCES {$q($t->user)} (id) ON DELETE SET NULL
+            ){$akhir}",
+            $t->hubunganAnggota => "CREATE TABLE {$q($t->hubunganAnggota)} (
+                hubungan_id {$ref} NOT NULL,
+                user_id {$ref} NOT NULL,
+                dibuat_pada DATETIME NOT NULL,
+                PRIMARY KEY (hubungan_id, user_id),
+                CONSTRAINT {$q($t->hubunganAnggota . '_hubungan_fk')} FOREIGN KEY (hubungan_id) REFERENCES {$q($t->hubungan)} (id) ON DELETE CASCADE,
+                CONSTRAINT {$q($t->hubunganAnggota . '_user_fk')} FOREIGN KEY (user_id) REFERENCES {$q($t->user)} (id) ON DELETE CASCADE
+            ){$akhir}",
         ]);
     }
 
@@ -170,6 +205,9 @@ final class OrganisasiSkema implements SkemaModul
             $t->riwayat . '_waktu_idx'      => $i($t->riwayat . '_waktu_idx', $t->riwayat, 'organisasi_id, waktu'),
             $t->undangan . '_user_idx'      => $i($t->undangan . '_user_idx', $t->undangan, 'user_id, status'),
             $t->undangan . '_organisasi_idx' => $i($t->undangan . '_organisasi_idx', $t->undangan, 'organisasi_id, status'),
+            $t->hubungan . '_pemberi_idx'   => $i($t->hubungan . '_pemberi_idx', $t->hubungan, 'pemberi_id, status'),
+            $t->hubungan . '_penerima_idx'  => $i($t->hubungan . '_penerima_idx', $t->hubungan, 'penerima_id, status'),
+            $t->hubunganAnggota . '_user_idx' => $i($t->hubunganAnggota . '_user_idx', $t->hubunganAnggota, 'user_id'),
         ];
     }
 
