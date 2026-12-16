@@ -62,38 +62,38 @@ final class KelolaOrganisasiTest extends TestCase
 
     public function testInisialBolehKosongDanUnikPerWebsite(): void
     {
-        $o = $this->kelola->buat('kabel.test', 'PT. Asianet Media Teknologi', 'Asianet', ' AMT ', 1, 1);
-        self::assertSame('AMT', $o->inisial, 'spasi di ujung dibuang');
-        self::assertSame('Asianet · AMT', $o->keteranganNama());
+        $o = $this->kelola->buat('kabel.test', 'PT. Contoh Jaringan Nusantara', 'Contoh', ' CJN ', 1, 1);
+        self::assertSame('CJN', $o->inisial, 'spasi di ujung dibuang');
+        self::assertSame('Contoh · CJN', $o->keteranganNama());
 
         $tanpa = $this->kelola->buat('kabel.test', 'PT Contoh', '', '', 1, 1);
         self::assertNull($tanpa->inisial);
         self::assertSame('', $tanpa->keteranganNama());
 
         // Inisial yang sama boleh di website lain, tidak boleh di website yang sama (huruf kecil dianggap sama).
-        self::assertSame('AMT', $this->kelola->buat('uang.test', 'PT Lain', '', 'AMT', 1, 1)->inisial);
+        self::assertSame('CJN', $this->kelola->buat('uang.test', 'PT Lain', '', 'CJN', 1, 1)->inisial);
         try {
-            $this->kelola->buat('kabel.test', 'PT Lain', '', 'amt', 1, 1);
+            $this->kelola->buat('kabel.test', 'PT Lain', '', 'cjn', 1, 1);
             self::fail('inisial kembar harus ditolak');
         } catch (GagalOrganisasi $e) {
             self::assertStringContainsString('sudah dipakai', $e->getMessage());
         }
 
         // Ubah: inisial sendiri tetap boleh, inisial organisasi lain ditolak, kosong menghapus.
-        $this->kelola->ubah($o, $o->nama, 'Asianet', 'amt', 1);
-        self::assertSame('amt', $this->kelola->cariId($o->id)?->inisial);
+        $this->kelola->ubah($o, $o->nama, 'Contoh', 'cjn', 1);
+        self::assertSame('cjn', $this->kelola->cariId($o->id)?->inisial);
         try {
-            $this->kelola->ubah($tanpa, $tanpa->nama, '', 'AMT', 1);
+            $this->kelola->ubah($tanpa, $tanpa->nama, '', 'CJN', 1);
             self::fail('inisial organisasi lain harus ditolak');
         } catch (GagalOrganisasi) {
         }
-        $this->kelola->ubah($o, $o->nama, 'Asianet', '', 1);
+        $this->kelola->ubah($o, $o->nama, 'Contoh', '', 1);
         self::assertNull($this->kelola->cariId($o->id)?->inisial);
     }
 
     public function testInisialTanpaSpasiDanTerbatas(): void
     {
-        foreach (['A M T', str_repeat('A', K::PANJANG_INISIAL_MAKS + 1), 'AMT/1'] as $salah) {
+        foreach (['A M T', str_repeat('A', K::PANJANG_INISIAL_MAKS + 1), 'CJN/1'] as $salah) {
             try {
                 $this->kelola->buat('kabel.test', 'PT ' . md5($salah), '', $salah, 1, 1);
                 self::fail("inisial '{$salah}' harus ditolak");
@@ -101,7 +101,7 @@ final class KelolaOrganisasiTest extends TestCase
                 self::addToAssertionCount(1);
             }
         }
-        self::assertSame('PT-AMT&1.', $this->kelola->buat('kabel.test', 'PT Benar', '', 'PT-AMT&1.', 1, 1)->inisial);
+        self::assertSame('PT-CJN&1.', $this->kelola->buat('kabel.test', 'PT Benar', '', 'PT-CJN&1.', 1, 1)->inisial);
     }
 
     public function testNamaSamaBolehDiWebsiteLain(): void
