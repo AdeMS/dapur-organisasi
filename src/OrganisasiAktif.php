@@ -24,10 +24,18 @@ final class OrganisasiAktif
     public function untuk(Sesi $sesi, int $userId, string $lingkup): ?array
     {
         $milik = $this->kelola->untukUser($userId, $lingkup);
-        if ($milik === []) {
-            return null;
-        }
 
+        return $milik === [] ? null : $this->dari($milik, $sesi);
+    }
+
+    /**
+     * Pilihan user di antara keanggotaan yang sudah dibaca (tidak boleh kosong).
+     *
+     * @param non-empty-list<array{organisasi: Organisasi, peran: string}> $milik hasil KelolaOrganisasi::untukUser()
+     * @return array{organisasi: Organisasi, peran: string}
+     */
+    public function dari(array $milik, Sesi $sesi): array
+    {
         $kode = $sesi->ambil(self::SESI);
         foreach ($milik as $m) {
             if ($m['organisasi']->kode === $kode) {
