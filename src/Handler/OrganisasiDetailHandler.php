@@ -7,6 +7,7 @@ namespace AdeMS\Dapur\Organisasi\Handler;
 use AdeMS\Dapur\Email\GagalKirim;
 use AdeMS\Dapur\Organisasi\GagalOrganisasi;
 use AdeMS\Dapur\Organisasi\Izin;
+use AdeMS\Dapur\Organisasi\KelolaHubungan;
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
 use AdeMS\Dapur\Organisasi\KelolaUndangan;
 use AdeMS\Dapur\Organisasi\LogoOrganisasi;
@@ -70,6 +71,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         private readonly string $alamatAturSandi = '',
         private readonly ?SuratOrganisasi $suratOrganisasi = null,
         private readonly ?LogoOrganisasi $logo = null,
+        private readonly ?KelolaHubungan $hubungan = null,
     ) {
         parent::__construct($kelola, $izin, $aktif, $penyaji, $lingkup, $alamat, $zona, $daftarUser, $undangan);
     }
@@ -133,6 +135,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
             'alamatDetail'  => $this->alamatDetail($o),
             'alamatPeran'   => $this->alamatPeran($o),
             'alamatAkses'   => $this->alamatAkses($o),
+            'alamatHubungan' => $w->hubungan() && $this->hubungan?->dipakai() ? $this->alamatHubungan($o) : null,
             'kodeAktif'     => $this->aktif->untuk($sesi, $user->id, $this->lingkup)['organisasi']->kode ?? null,
             'formEmail'     => '',
             'formNama'      => '',
