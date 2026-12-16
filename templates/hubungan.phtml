@@ -1,0 +1,176 @@
+<?php
+/**
+ * Hubungan sebuah organisasi dengan organisasi lain (HubunganHandler): akses yang diberikan dan yang diterima.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var list<array<string, mixed>> $diberikan
+ * @var list<array<string, mixed>> $menunggu   tawaran yang menunggu jawaban organisasi ini
+ * @var list<array<string, mixed>> $diterima
+ * @var array<string, array<string, mixed>> $daftarModul
+ * @var bool $tersedia
+ * @var string $pesanPasang
+ * @var string $alamatDetail
+ * @var string $alamatHubungan
+ * @var string|null $pesan
+ * @var string|null $galat
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+use AdeMS\Dapur\Organisasi\KelolaHubungan as H;
+
+$o = $this->organisasi;
+$this->headTitle('Hubungan · ' . $o->nama);
+$csrf   = '<input type="hidden" name="' . $this->escapeHtmlAttr($this->fieldCsrf) . '" value="' . $this->escapeHtmlAttr($this->tokenCsrf) . '">';
+$aksi   = $this->escapeHtmlAttr($this->alamatHubungan);
+$tautan = fn (array $q): string => $this->escapeHtmlAttr($this->alamatHubungan . '?' . http_build_query($q));
+$warna  = [H::AKTIF => 'text-bg-success', H::MENUNGGU => 'text-bg-info', H::DITANGGUHKAN => 'text-bg-warning', H::BERAKHIR => 'text-bg-danger'];
+// Satu tombol yang mengirim aksi untuk satu hubungan, dengan konfirmasi bila disebut.
+$tombol = function (array $h, string $nama, string $isi, string $kelas, ?array $tanya = null) use ($aksi, $csrf): string {
+    return '<form method="post" action="' . $aksi . '">' . $csrf . '<input type="hidden" name="aksi" value="' . $nama . '"><input type="hidden" name="kode" value="' . $this->escapeHtmlAttr($h['kode']) . '">'
+        . '<button class="' . $kelas . '"' . ($tanya === null ? '' : ' data-judul="' . $tanya[0] . '" data-tombol="' . $tanya[1] . '" data-bahaya="1" data-konfirmasi="' . $this->escapeHtmlAttr($tanya[2]) . '"') . '>' . $isi . '</button></form>';
+};
+$rincian = function (array $h): string {
+    return '<div class="small text-break">' . $this->escapeHtml($h['labelTingkat']) . ($h['uraianTingkat'] !== '' ? ': ' . $this->escapeHtml(lcfirst($h['uraianTingkat'])) : '') . '</div>'
+        . '<div class="small text-break">' . $this->escapeHtml($h['cakupan']) . '</div>'
+        . ($h['catatan'] !== '' ? '<div class="small text-break fst-italic">“' . $this->escapeHtml($h['catatan']) . '”</div>' : '');
+};
+$sampai = fn (array $h): string => $h['berakhirTampil'] !== null ? 'sampai ' . $this->escapeHtml($h['berakhirTampil']) : 'tanpa batas waktu';
+$modul  = array_key_first($this->daftarModul);
+?>
+<div class="container py-4">
+    <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $this->escapeHtmlAttr($this->alamatDetail) ?>"><i class="bi bi-arrow-left me-1"></i><?= $this->escapeHtml($o->namaPendek()) ?></a></nav>
+    <div class="card mb-4">
+        <div class="card-body py-3 d-flex align-items-center gap-2 flex-wrap">
+            <div style="flex: 1 1 14rem; min-width: 0">
+                <h1 class="h4 mb-0"><i class="bi bi-link-45deg me-2"></i>Hubungan</h1>
+                <div class="small text-body-secondary"><?= $this->escapeHtml($o->nama) ?> · akses melihat data antar organisasi. Yang diberi akses tidak bisa mengubah apa pun.</div>
+            </div>
+<?php if ($this->tersedia && $o->aktif) : ?>
+<?php if (count($this->daftarModul) === 1) : ?>
+            <a class="btn btn-sm btn-success fw-semibold" href="<?= $tautan(['beri' => $modul]) ?>"><i class="bi bi-plus-lg me-1"></i>Beri akses</a>
+<?php else : ?>
+            <div class="dropdown">
+                <button class="btn btn-sm btn-success fw-semibold dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-plus-lg me-1"></i>Beri akses</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+<?php foreach ($this->daftarModul as $nama => $m) : ?>
+                    <li><a class="dropdown-item" href="<?= $tautan(['beri' => $nama]) ?>"><?= $this->escapeHtml($m['label']) ?></a></li>
+<?php endforeach ?>
+                </ul>
+            </div>
+<?php endif ?>
+<?php endif ?>
+        </div>
+    </div>
+<?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
+<?php if (! $this->tersedia) : ?>
+    <div class="alert alert-warning"><?= $this->escapeHtml($this->pesanPasang) ?></div>
+<?php else : ?>
+<?php if ($this->menunggu !== []) : ?>
+    <div class="card mb-4 border-info" id="hubTawaran">
+        <div class="card-header fw-semibold"><i class="bi bi-envelope-paper me-2"></i>Menunggu jawaban Anda (<?= count($this->menunggu) ?>)</div>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->menunggu as $h) : ?>
+            <li class="list-group-item py-3">
+                <div class="d-flex align-items-start gap-3 flex-wrap">
+                    <?= $this->partial('organisasi::logo', ['organisasi' => $h['pemberi'], 'alamat' => $this->alamat, 'ukuran' => '2.5rem']) ?>
+                    <div style="flex: 1 1 14rem; min-width: 0">
+                        <div class="text-break"><b><?= $this->escapeHtml($h['pemberi']->nama) ?></b> menawarkan akses sebagai <b><?= $this->escapeHtml($h['labelJenis']) ?></b></div>
+                        <?= $rincian($h) ?>
+                        <div class="small text-body-secondary">Berlaku <?= $sampai($h) ?> · bisa dijawab sampai <?= $this->escapeHtml($h['batasTampil']) ?></div>
+                    </div>
+                    <div class="d-flex gap-2 ms-auto">
+                        <?= $tombol($h, 'terima', '<i class="bi bi-check-lg me-1"></i>Terima', 'btn btn-sm btn-success fw-semibold') ?>
+                        <?= $tombol($h, 'tolak', 'Tolak', 'btn btn-sm btn-outline-secondary', ['Tolak Akses', 'Tolak', 'Tolak akses dari <b>' . $this->escapeHtml($h['pemberi']->nama) . '</b>?']) ?>
+                    </div>
+                </div>
+            </li>
+<?php endforeach ?>
+        </ul>
+    </div>
+<?php endif ?>
+
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><i class="bi bi-box-arrow-up-right me-2"></i>Akses yang diberikan</div>
+<?php if ($this->diberikan === []) : ?>
+        <div class="card-body text-body-secondary">Belum ada organisasi lain yang bisa melihat data organisasi ini.</div>
+<?php else : ?>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->diberikan as $h) :
+    $selesai = in_array($h['status'], [H::DITOLAK, H::DICABUT, H::KEDALUWARSA], true);
+    $nama    = $this->escapeHtml($h['penerima']->nama); ?>
+            <li class="list-group-item py-3<?= $selesai ? ' bg-body-tertiary' : '' ?>">
+                <div class="d-flex align-items-start gap-3">
+                    <?= $this->partial('organisasi::logo', ['organisasi' => $h['penerima'], 'alamat' => $this->alamat, 'ukuran' => '2.5rem']) ?>
+                    <div class="flex-grow-1" style="min-width: 0">
+                        <div class="text-break"><span class="fw-semibold"><?= $nama ?></span>
+                            <span class="badge text-bg-light border fw-normal"><i class="bi bi-<?= $this->escapeHtmlAttr($h['ikon']) ?> me-1"></i><?= $this->escapeHtml($h['labelJenis']) ?></span>
+                            <span class="badge <?= $warna[$h['status']] ?? 'text-bg-secondary' ?>"><?= $this->escapeHtml($h['labelStatus']) ?></span></div>
+                        <?= $rincian($h) ?>
+                        <div class="small text-body-secondary">
+<?php if ($h['status'] === H::MENUNGGU) : ?>
+                            Berlaku <?= $sampai($h) ?> · belum ada yang terbuka; bisa dijawab sampai <?= $this->escapeHtml($h['batasTampil']) ?>
+<?php elseif (! $selesai) : ?>
+                            Berlaku <?= $sampai($h) ?> · bisa dipakai <?= (int) $h['pemakai'] ?> orang · <?= $h['dipakaiTampil'] !== null ? 'terakhir dipakai ' . $this->escapeHtml($h['dipakaiTampil']) : 'belum pernah dipakai' ?>
+<?php endif ?>
+                        </div>
+<?php if (! $selesai && ! $h['penerima']->aktif) : ?>
+                        <div class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Organisasi ini sedang nonaktif, jadi aksesnya tertutup.</div>
+<?php endif ?>
+                    </div>
+<?php if (! $selesai || $h['status'] === H::KEDALUWARSA) : ?>
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-link link-secondary p-1" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Tindakan untuk <?= $this->escapeHtmlAttr($h['penerima']->nama) ?>"><i class="bi bi-three-dots-vertical"></i></button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+<?php if ($h['status'] === H::KEDALUWARSA) : ?>
+                            <li><?= $tombol($h, 'ulang', '<i class="bi bi-send me-2"></i>Tawarkan lagi', 'dropdown-item') ?></li>
+<?php else : ?>
+                            <li><a class="dropdown-item" href="<?= $tautan(['ubah' => $h['kode']]) ?>"><i class="bi bi-pencil me-2"></i><?= $h['status'] === H::BERAKHIR ? 'Ubah atau perpanjang' : 'Ubah' ?></a></li>
+<?php if ($h['status'] === H::DITANGGUHKAN) : ?>
+                            <li><?= $tombol($h, 'lanjutkan', '<i class="bi bi-play me-2"></i>Lanjutkan', 'dropdown-item') ?></li>
+<?php elseif ($h['status'] === H::AKTIF) : ?>
+                            <li><?= $tombol($h, 'tangguhkan', '<i class="bi bi-pause me-2"></i>Tangguhkan', 'dropdown-item') ?></li>
+<?php endif ?>
+                            <li><?= $h['status'] === H::MENUNGGU
+                                ? $tombol($h, 'cabut', '<i class="bi bi-x-lg me-2"></i>Batalkan tawaran', 'dropdown-item text-danger', ['Batalkan Tawaran', 'Batalkan', "Batalkan tawaran akses kepada <b>{$nama}</b>?"])
+                                : $tombol($h, 'cabut', '<i class="bi bi-x-lg me-2"></i>Cabut', 'dropdown-item text-danger', ['Cabut Akses', 'Cabut', "Cabut akses <b>{$nama}</b>? Datanya langsung tertutup bagi mereka. Yang sudah mereka lihat atau salin tidak bisa ditarik kembali."]) ?></li>
+<?php endif ?>
+                        </ul>
+                    </div>
+<?php endif ?>
+                </div>
+            </li>
+<?php endforeach ?>
+        </ul>
+<?php endif ?>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header fw-semibold"><i class="bi bi-box-arrow-in-down-left me-2"></i>Akses yang diterima</div>
+<?php if ($this->diterima === []) : ?>
+        <div class="card-body text-body-secondary">Belum ada. Organisasi lain bisa memberi akses dengan menulis nama <b><?= $this->escapeHtml($o->nama) ?></b><?= $o->inisial !== null ? ' atau inisial <b>' . $this->escapeHtml($o->inisial) . '</b>' : '' ?>.</div>
+<?php else : ?>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->diterima as $h) : ?>
+            <li class="list-group-item py-3">
+                <div class="d-flex align-items-start gap-3 flex-wrap">
+                    <?= $this->partial('organisasi::logo', ['organisasi' => $h['pemberi'], 'alamat' => $this->alamat, 'ukuran' => '2.5rem']) ?>
+                    <div style="flex: 1 1 14rem; min-width: 0">
+                        <div class="text-break"><span class="fw-semibold"><?= $this->escapeHtml($h['pemberi']->nama) ?></span>
+                            <span class="badge text-bg-light border fw-normal">sebagai <?= $this->escapeHtml($h['labelJenis']) ?></span>
+                            <span class="badge <?= $warna[$h['status']] ?? 'text-bg-secondary' ?>"><?= $this->escapeHtml($h['labelStatus']) ?></span></div>
+                        <?= $rincian($h) ?>
+                        <div class="small text-body-secondary">Berlaku <?= $sampai($h) ?> · bisa dipakai <?= (int) $h['pemakai'] ?> orang</div>
+<?php if (! $h['pemberi']->aktif) : ?>
+                        <div class="small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Organisasi ini sedang nonaktif, jadi datanya tertutup.</div>
+<?php endif ?>
+                    </div>
+                    <a class="btn btn-sm btn-outline-success ms-auto" href="<?= $tautan(['orang' => $h['kode']]) ?>"><i class="bi bi-people me-1"></i>Pilih pemakai</a>
+                </div>
+            </li>
+<?php endforeach ?>
+        </ul>
+<?php endif ?>
+    </div>
+<?php endif ?>
+</div>
+<?= $this->partial('organisasi::dialog') ?>
