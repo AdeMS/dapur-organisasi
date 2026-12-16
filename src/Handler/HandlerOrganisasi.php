@@ -10,6 +10,7 @@ use AdeMS\Dapur\Organisasi\KelolaUndangan;
 use AdeMS\Dapur\Organisasi\Organisasi;
 use AdeMS\Dapur\Organisasi\OrganisasiAktif;
 use AdeMS\Dapur\Organisasi\Tampil;
+use AdeMS\Dapur\Organisasi\Wewenang;
 use AdeMS\Dapur\User\DaftarUser;
 use AdeMS\Dapur\User\Middleware\WajibMasukMiddleware;
 use AdeMS\Dapur\User\PenyajiHalaman;
@@ -92,7 +93,33 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
         return DaftarUser::peranAdmin($request->getAttribute(WajibMasukMiddleware::ATRIBUT_PERAN));
     }
 
-    /** Boleh mengubah organisasi ini: admin organisasi atau admin website. */
+    /** Yang boleh dilakukan user terhadap organisasi ini, menurut kedudukan dan izin 'organisasi.*'-nya. */
+    protected function wewenang(ServerRequestInterface $request, User $user, Organisasi $o): Wewenang
+    {
+        return new Wewenang($user->id, $this->bolehKelola($request, $user, $o), $this->izin->izinUser($user->id, $o), $this->kelola->daftarIzin($o->id));
+    }
+
+    /**
+     * Admin Website dan Admin Super yang juga bisa mengelola organisasi ini. Kuasanya dari website, bukan dari
+     * keanggotaan, jadi mereka tidak tampil di daftar anggota; tanpa keterangan ini pengelola organisasi tidak tahu ada
+     * orang lain yang bisa mengubah anggotanya.
+     *
+     * @return list<array{nama: string, label: string}>
+     */
+    protected function pengelolaWebsite(): array
+    {
+        $hasil = [];
+        foreach ($this->daftarUser->userDiLingkup($this->lingkup) as $u) {
+            if ($u['aktif'] && DaftarUser::peranAdmin($u['peran'])) {
+                $hasil[] = ['nama' => $u['nama'], 'label' => DaftarUser::label($u['peran'])];
+            }
+        }
+        usort($hasil, static fn (array $a, array $b): int => strcasecmp($a['nama'], $b['nama']));
+
+        return $hasil;
+    }
+
+    /** Kuasa penuh atas organisasi ini: Admin Organisasi atau admin website. */
     protected function bolehKelola(ServerRequestInterface $request, User $user, Organisasi $o): bool
     {
         return $this->adminWebsite($request) || $this->izin->adalahAdmin($user->id, $o);
