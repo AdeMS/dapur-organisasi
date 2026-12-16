@@ -15,6 +15,7 @@ Yang diurus modul ini:
 - halaman **Siapa boleh apa** menunjukkan hak tiap anggota dan dari mana hak itu didapat;
 - undangan dan keanggotaan yang segera berakhir muncul di **lonceng** dashboard;
 - mengurus anggota bisa diserahkan kepada **Staff Administrasi** tanpa memberinya kuasa penuh;
+- sebuah organisasi bisa memberi **organisasi lain akses melihat** sebagian datanya, yang bisa dicabut kapan saja;
 - **logo** dan nama organisasi yang sedang dipakai tampil di menu samping, dan bisa diganti di situ;
 - semua perubahan tercatat di **riwayat** organisasi.
 
@@ -33,7 +34,7 @@ Yang diurus modul ini:
 1. Tambahkan paket ke `composer.local.json` di folder inti Dapur, lalu jalankan `composer update`:
 
    ```json
-   { "require": { "adems/dapur-organisasi": "^1.4" } }
+   { "require": { "adems/dapur-organisasi": "^1.5" } }
    ```
 
 2. Aktifkan modulnya **sesudah** dashboard. Untuk satu website, di `config/website.php` website itu:
@@ -82,15 +83,16 @@ website memasukkan dirinya sendiri menjadi anggota, semua Admin Organisasi dikab
 
 ### Mengurus organisasi tanpa kuasa penuh
 
-Modul ini mendaftarkan tiga izinnya sendiri, yang bisa dicentang di peran buatan:
+Modul ini mendaftarkan empat izinnya sendiri, yang bisa dicentang di peran buatan:
 
 | Izin | Boleh |
 |---|---|
 | `organisasi.anggota.kelola` | Mengundang, menangguhkan, dan mengeluarkan anggota, serta mengatur masa berlaku dan peran modulnya |
 | `organisasi.riwayat.lihat` | Melihat riwayat dan Siapa boleh apa |
 | `organisasi.data.ubah` | Mengubah nama, nama singkat, inisial, dan logo |
+| `organisasi.hubungan.kelola` | Memberi organisasi lain akses melihat data, dan menjawab akses yang diterima |
 
-Peran bawaan **Staff Administrasi** berisi dua izin pertama.
+Peran bawaan **Staff Administrasi** berisi dua izin pertama. Memberi akses ke luar sengaja tidak termasuk.
 
 Supaya izin itu tidak bisa dipakai menaikkan hak, berlaku pengaman berikut (kelas `Wewenang`), juga lewat undangan:
 
@@ -162,7 +164,45 @@ lonceng. Anggota yang keanggotaannya sedang tidak berlaku melihat sebabnya di ha
 Dari halaman organisasi, admin membuka **Siapa boleh apa** (`/organisasi/<kode>/akses`): tabel anggota dan izin per
 modul. Ketuk nama anggota untuk melihat semua izinnya beserta **asalnya** (sebagai Admin Organisasi, atau dari peran
 modul yang mana); ketuk judul kolom untuk melihat siapa saja yang memiliki satu izin. Halaman ini hanya menampilkan;
-peran tetap diubah di daftar anggota.
+peran tetap diubah di daftar anggota. Organisasi lain yang bisa melihat data juga tercantum di bawahnya.
+
+### Hubungan antar organisasi
+
+Di **Organisasi > Hubungan**, sebuah organisasi (pemberi) membuka sebagian datanya untuk dilihat organisasi lain
+(penerima) di website yang sama, misalnya pemilik jaringan kepada vendornya. Orang penerima tidak menjadi anggota pemberi,
+dan **tidak bisa mengubah apa pun**. Tombolnya hanya tampil bila ada modul yang mendaftarkannya.
+
+1. Pemberi menulis nama atau inisial penerima **persis** seperti yang terdaftar (tidak ada daftar organisasi, supaya
+   pemakai website tidak terbongkar), memilih jenis hubungan, data yang dibuka, dan tanggal berakhir.
+2. Halaman **Tinjau** menampilkan nama lengkap penerima dan jumlah data yang akan terbuka. Baru sesudah itu disimpan.
+3. Penerima menerima atau menolak dalam 14 hari. Sebelum diterima tidak ada yang terbuka.
+4. Penerima memilih anggota yang boleh memakainya. Admin Organisasinya selalu bisa. Orang itu juga harus punya izin modul
+   yang bersangkutan di organisasinya sendiri.
+
+Pemberi bisa mengubah, menangguhkan, atau mencabut kapan saja, dan berlaku pada permintaan halaman berikutnya. Akses juga
+tertutup sendiri sesudah tanggal berakhir dan selama salah satu organisasi nonaktif. Yang sudah dilihat atau disalin tidak
+bisa ditarik kembali.
+
+Setiap perubahan tercatat di riwayat kedua organisasi. Nama orang pihak lain tidak disebut; pemberi hanya melihat jumlah
+pemakai dan kapan akses terakhir dipakai. Bila Admin Website yang mengaturnya, Admin Organisasi dikabari lewat lonceng.
+
+Modul mendaftarkan jenis hubungannya di konfigurasi, dan menentukan sendiri data mana yang dibuka lewat kelas yang
+menerapkan `CakupanHubungan` (lihat `DaftarHubungan` untuk bentuk lengkapnya):
+
+```php
+'organisasi' => ['hubungan' => [
+    'kabel' => [
+        'label'   => 'Kabel',
+        'izin'    => 'kabel.aset.lihat',
+        'cakupan' => CakupanKabel::class,
+        'tingkat' => ['rinci' => ['label' => 'Rinci', 'keterangan' => '...'], 'umum' => ['label' => 'Umum', 'keterangan' => '...']],
+        'jenis'   => ['vendor' => ['label' => 'Vendor', 'ikon' => 'tools', 'keterangan' => '...', 'tingkat' => ['rinci', 'umum']]],
+    ],
+]],
+```
+
+Saat membaca data, modul bertanya `KelolaHubungan::dipakaiOleh($userId, $organisasi, 'kabel')`. Hasilnya hanya hubungan yang
+sungguh boleh dipakai user itu sekarang.
 
 ### Peran buatan
 
@@ -272,9 +312,19 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 | `organisasi_peran_buatan` | peran yang disusun organisasi: nama, keterangan, izin yang dikenal saat terakhir disimpan. Pada anggota dan undangan dicatat sebagai `buatan:<kode>` |
 | `organisasi_peran_izin` | izin tiap peran buatan |
 | `organisasi_undangan` | undangan: siapa diundang, peran yang ditawarkan, status, batas menjawab |
+| `organisasi_hubungan` | akses antar organisasi: pemberi, penerima, jenis, tingkat, status, tanggal berakhir, terakhir dipakai |
+| `organisasi_hubungan_anggota` | anggota penerima yang boleh memakai sebuah akses |
 | `organisasi_riwayat` | perubahan organisasi, anggota, peran, dan undangan: siapa, kapan, apa |
 
 Akun yang dihapus otomatis keluar dari semua organisasinya.
+
+## Memperbarui dari 1.4 ke 1.5
+
+1. Naikkan versinya di `composer.local.json` menjadi `"adems/dapur-organisasi": "^1.5"`, lalu `composer update "adems/*"`.
+2. **Wajib:** `php dapur pasang` (atau `php dapur pasang --website=<domain>`). Yang ditambahkan: tabel
+   `organisasi_hubungan` dan `organisasi_hubungan_anggota`. Tidak ada data yang diubah. Sebelum pasang, semuanya berjalan
+   seperti 1.4.
+3. Hapus cache konfigurasi semua website, seperti di bawah.
 
 ## Memperbarui dari 1.3 ke 1.4
 
