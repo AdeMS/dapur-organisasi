@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace AdeMS\Dapur\Organisasi;
 
+use AdeMS\Dapur\Dashboard\KepalaMenu;
 use AdeMS\Dapur\Dashboard\PenjagaIzin;
 use AdeMS\Dapur\Dashboard\Pengaturan as PengaturanDashboard;
 use AdeMS\Dapur\Database\PabrikPemasang;
 use AdeMS\Dapur\Email\PengirimEmail;
 use AdeMS\Dapur\Email\SuratTemplat;
 use AdeMS\Dapur\Organisasi\Handler\AksesHandler;
+use AdeMS\Dapur\Organisasi\Handler\LogoHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
 use AdeMS\Dapur\Organisasi\Handler\PeranHandler;
@@ -30,6 +32,9 @@ final class PabrikLayanan
 {
     /** Akhiran alamat halaman organisasi di bawah alamat dasar dashboard. */
     public const JALUR = '/organisasi';
+
+    /** Akhiran alamat gambar logo; kodenya ditulis sesudahnya. */
+    public const JALUR_LOGO = self::JALUR . '/logo';
 
     public function __invoke(ContainerInterface $c, string $nama): object
     {
@@ -65,6 +70,15 @@ final class PabrikLayanan
             KelolaPeran::class       => new KelolaPeran($c->get(Adapter::class), $c->get(NamaTabel::class), $c->get(KelolaOrganisasi::class)),
             PenjagaIzin::class       => new PenjagaIzinOrganisasi($c->get(KelolaOrganisasi::class), $c->get(Izin::class), $c->get(OrganisasiAktif::class), Konteks::lingkup()),
             PeranHandler::class      => new PeranHandler(...self::dasar($c), ...[$c->get(KelolaPeran::class)]),
+            LogoOrganisasi::class    => new LogoOrganisasi(self::folderLogo($c)),
+            LogoHandler::class       => new LogoHandler($c->get(KelolaOrganisasi::class), $c->get(LogoOrganisasi::class), Konteks::lingkup()),
+            KepalaMenu::class        => new KepalaMenuOrganisasi(
+                $c->get(KelolaOrganisasi::class),
+                $c->get(OrganisasiAktif::class),
+                $c->get(PengaturanDashboard::class),
+                Konteks::lingkup(),
+                $c->get(PengaturanDashboard::class)->rute(self::JALUR),
+            ),
             AksesHandler::class      => new AksesHandler(...self::dasar($c)),
             OrganisasiDetailHandler::class => new OrganisasiDetailHandler(
                 ...self::dasar($c),
@@ -75,9 +89,17 @@ final class PabrikLayanan
                     PabrikUser::namaWebsite($c),
                     $c->get(PengaturanDashboard::class)->pintu(Konteks::lingkup())->alamatAturSandi(),
                     $c->has(PengirimEmail::class) && $c->has(SuratTemplat::class) ? $c->get(SuratOrganisasi::class) : null,
+                    $c->get(LogoOrganisasi::class),
                 ],
             ),
         };
+    }
+
+    private static function folderLogo(ContainerInterface $c): string
+    {
+        $folder = $c->get('config')['organisasi']['folder_logo'] ?? null;
+
+        return is_string($folder) && $folder !== '' ? rtrim($folder, '/') : Konteks::folderInti() . '/data/upload/organisasi';
     }
 
     /** @return list<mixed> argumen bersama handler organisasi */
