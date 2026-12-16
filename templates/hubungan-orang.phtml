@@ -1,0 +1,58 @@
+<?php
+/**
+ * Memilih anggota yang boleh memakai akses dari organisasi lain (HubunganHandler).
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var array<string, mixed> $hubungan
+ * @var list<array{kode: ?string, nama: string, email: string, admin: bool, berlaku: bool, dipilih: bool, punyaIzin: bool, terkunci: bool}> $anggota
+ * @var string $labelIzin
+ * @var string $alamatHubungan
+ * @var string|null $pesan
+ * @var string|null $galat
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+$o = $this->organisasi;
+$h = $this->hubungan;
+$this->headTitle('Pemakai Akses · ' . $o->nama);
+$aksi = $this->escapeHtmlAttr($this->alamatHubungan);
+?>
+<div class="container py-4">
+    <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $aksi ?>"><i class="bi bi-arrow-left me-1"></i>Hubungan</a></nav>
+    <div class="card mb-4">
+        <div class="card-body py-3">
+            <h1 class="h4 mb-0"><i class="bi bi-people me-2"></i>Pemakai Akses</h1>
+            <div class="small text-body-secondary">Anggota <?= $this->escapeHtml($o->nama) ?> yang boleh melihat data <b><?= $this->escapeHtml($h['pemberi']->nama) ?></b> · <?= $this->escapeHtml($h['cakupan']) ?></div>
+        </div>
+    </div>
+<?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
+    <form method="post" action="<?= $aksi ?>" class="card">
+        <input type="hidden" name="<?= $this->escapeHtmlAttr($this->fieldCsrf) ?>" value="<?= $this->escapeHtmlAttr($this->tokenCsrf) ?>">
+        <input type="hidden" name="aksi" value="orang"><input type="hidden" name="kode" value="<?= $this->escapeHtmlAttr($h['kode']) ?>">
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->anggota as $i => $a) : $id = 'hubOrang-' . $i; $mati = $a['admin'] || $a['terkunci'] || $a['kode'] === null; ?>
+            <li class="list-group-item">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="<?= $id ?>" name="orang[]" value="<?= $this->escapeHtmlAttr((string) $a['kode']) ?>"<?= $a['admin'] || $a['dipilih'] ? ' checked' : '' ?><?= $mati ? ' disabled' : '' ?>>
+                    <label class="form-check-label d-block text-break" for="<?= $id ?>"><?= $this->escapeHtml($a['nama']) ?>
+                        <span class="d-block small text-body-secondary"><?= $this->escapeHtml($a['email']) ?></span>
+<?php if ($a['admin']) : ?>
+                        <span class="d-block small text-body-secondary">Admin Organisasi selalu bisa memakainya.</span>
+<?php elseif ($a['terkunci']) : ?>
+                        <span class="d-block small text-body-secondary"><i class="bi bi-lock me-1"></i>Anda tidak bisa memilih diri sendiri. Minta Admin Organisasi.</span>
+<?php elseif (! $a['berlaku']) : ?>
+                        <span class="d-block small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Keanggotaannya sedang tidak berlaku, jadi belum bisa memakainya.</span>
+<?php elseif (! $a['punyaIzin']) : ?>
+                        <span class="d-block small text-warning-emphasis"><i class="bi bi-exclamation-triangle me-1"></i>Belum punya izin “<?= $this->escapeHtml($this->labelIzin) ?>” di organisasi ini, jadi belum bisa memakainya walaupun dipilih.</span>
+<?php endif ?>
+                    </label>
+                </div>
+            </li>
+<?php endforeach ?>
+        </ul>
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <a class="btn btn-secondary" href="<?= $aksi ?>">Batal</a>
+            <button class="btn btn-success fw-semibold">Simpan</button>
+        </div>
+    </form>
+</div>
