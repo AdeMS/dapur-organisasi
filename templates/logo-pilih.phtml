@@ -1,0 +1,113 @@
+<?php
+/**
+ * Logo di kartu judul halaman organisasi. Yang boleh mengubah data organisasi bisa mengetuknya: Lihat, Ambil foto (layar
+ * sentuh), Pilih atau Ganti, dan Hapus. Gambar dipotong dan diperkecil di browser sebelum dikirim; server mengolahnya lagi.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var string $alamat
+ * @var string $aksi   alamat form (halaman detail)
+ * @var string $csrf   isian token CSRF (HTML)
+ * @var bool $ubah     boleh mengubah, dan kolom logo sudah dipasang
+ */
+$o    = $this->organisasi;
+$logo = $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '3.5rem']);
+$ada  = $o->logo !== null;
+?>
+<?php if (! $this->ubah && ! $ada) : ?>
+<?= $logo ?>
+<?php else : ?>
+<div class="dropdown org-logo-pilih">
+    <button class="btn p-0 border-0 position-relative" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Logo <?= $this->escapeHtmlAttr($o->nama) ?>">
+        <?= $logo ?>
+<?php if ($this->ubah) : ?>
+        <span class="org-logo-kamera"><i class="bi bi-camera"></i></span>
+<?php endif ?>
+    </button>
+    <ul class="dropdown-menu">
+<?php if ($ada) : ?>
+        <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#orgLogoLihat"><i class="bi bi-image me-2"></i>Lihat logo</button></li>
+<?php endif ?>
+<?php if ($this->ubah) : ?>
+        <li class="org-hanya-sentuh"><label class="dropdown-item mb-0" role="button" for="orgLogoKamera"><i class="bi bi-camera me-2"></i>Ambil foto</label></li>
+        <li><label class="dropdown-item mb-0" role="button" for="orgLogoFile"><i class="bi bi-upload me-2"></i><?= $ada ? 'Ganti logo' : 'Pilih logo' ?></label></li>
+<?php if ($ada) : ?>
+        <li><hr class="dropdown-divider"></li>
+        <li><form method="post" action="<?= $this->escapeHtmlAttr($this->aksi) ?>"><?= $this->csrf ?><input type="hidden" name="aksi" value="logo_hapus">
+            <button class="dropdown-item text-danger" data-judul="Hapus Logo" data-tombol="Hapus" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Hapus logo <b>' . $this->escapeHtml($o->nama) . '</b>?') ?>"><i class="bi bi-trash me-2"></i>Hapus logo</button></form></li>
+<?php endif ?>
+<?php endif ?>
+    </ul>
+</div>
+<?php endif ?>
+<?php if ($this->ubah) : ?>
+<style>
+    .org-logo-kamera { position: absolute; right: -.35rem; bottom: -.35rem; width: 1.4rem; height: 1.4rem; display: flex; align-items: center; justify-content: center; border-radius: 50%; font-size: .75rem; background: var(--bs-success); color: #fff; }
+    @media (hover: hover) and (pointer: fine) { .org-hanya-sentuh { display: none; } }
+</style>
+<form method="post" action="<?= $this->escapeHtmlAttr($this->aksi) ?>" enctype="multipart/form-data" hidden id="orgLogoForm"><?= $this->csrf ?>
+    <input type="hidden" name="aksi" value="logo">
+    <input type="file" id="orgLogoFile" name="logo" accept="image/jpeg,image/png,image/webp,image/*">
+    <input type="file" id="orgLogoKamera" accept="image/*" capture="environment">
+</form>
+<script>
+(() => {
+    const form = document.getElementById('orgLogoForm');
+    const isian = document.getElementById('orgLogoFile');
+    const SISI = 1024;
+    const blob = (kanvas, jenis, mutu) => new Promise((ok) => kanvas.toBlob(ok, jenis, mutu));
+    const pasang = (file) => {
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        isian.files = dt.files;
+    };
+    const kirim = async (file) => {
+        if (!file) {
+            return;
+        }
+        // Potong dulu (inti Dapur 2.19 ke atas; inti lama: gambar dipakai utuh). Batal = logo tidak jadi diganti.
+        if (window.dapurPotongGambar) {
+            file = await window.dapurPotongGambar(file, { judul: 'Potong Logo', bingkai: 'bebas' });
+            if (!file) {
+                isian.value = '';
+                return;
+            }
+        }
+        pasang(file);
+        try {
+            const gambar = await createImageBitmap(file, { imageOrientation: 'from-image' });
+            const skala = Math.min(1, SISI / Math.max(gambar.width, gambar.height));
+            const kanvas = document.createElement('canvas');
+            kanvas.width = Math.max(1, Math.round(gambar.width * skala));
+            kanvas.height = Math.max(1, Math.round(gambar.height * skala));
+            kanvas.getContext('2d').drawImage(gambar, 0, 0, kanvas.width, kanvas.height);
+            let hasil = await blob(kanvas, 'image/webp', 0.9);
+            if (!hasil || hasil.type !== 'image/webp') {
+                hasil = await blob(kanvas, 'image/png');
+            }
+            if (hasil) {
+                pasang(new File([hasil], 'logo.' + (hasil.type === 'image/webp' ? 'webp' : 'png'), { type: hasil.type }));
+            }
+        } catch {
+            // Browser tidak bisa membaca gambar ini: kirim apa adanya, server yang memeriksa.
+        }
+        form.submit();
+    };
+    isian.addEventListener('change', () => kirim(isian.files?.[0]));
+    const kamera = document.getElementById('orgLogoKamera');
+    kamera.addEventListener('change', () => kirim(kamera.files?.[0]));
+})();
+</script>
+<?php endif ?>
+<?php if ($ada) : ?>
+<div class="modal fade" id="orgLogoLihat" tabindex="-1" aria-labelledby="orgLogoLihatJudul" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5 text-truncate" id="orgLogoLihatJudul"><?= $this->escapeHtml($o->nama) ?></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body text-center"><img class="img-fluid rounded bg-white p-2" src="<?= $this->escapeHtmlAttr($this->alamat . '/logo/' . $o->logo) ?>" alt="Logo <?= $this->escapeHtmlAttr($o->nama) ?>"></div>
+        </div>
+    </div>
+</div>
+<?php endif ?>
