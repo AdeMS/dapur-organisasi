@@ -21,6 +21,8 @@ final class Wewenang
     public const DATA_UBAH      = 'organisasi.data.ubah';
     public const ANGGOTA_KELOLA = 'organisasi.anggota.kelola';
     public const RIWAYAT_LIHAT  = 'organisasi.riwayat.lihat';
+    /** Sengaja tidak masuk peran Staff Administrasi: memberi akses ke luar lebih peka daripada mengurus anggota. */
+    public const HUBUNGAN_KELOLA = 'organisasi.hubungan.kelola';
 
     /** Peran bawaan modul ini. */
     public const STAFF = 'organisasi.staff';
@@ -51,6 +53,18 @@ final class Wewenang
     public function riwayat(): bool
     {
         return $this->punya(self::RIWAYAT_LIHAT);
+    }
+
+    /** Memberi organisasi lain akses melihat data, dan menjawab akses yang diberikan organisasi lain. */
+    public function hubungan(): bool
+    {
+        return $this->punya(self::HUBUNGAN_KELOLA);
+    }
+
+    /** Boleh memilih atau mencabut orang ini dari pemakai akses yang diterima: tidak untuk dirinya sendiri. */
+    public function bolehPilihPemakai(int $userId): bool
+    {
+        return $this->penuh || ($this->hubungan() && $userId !== $this->userId);
     }
 
     /** Boleh memberi atau mencabut peran modul ini. */
