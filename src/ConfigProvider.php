@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace AdeMS\Dapur\Organisasi;
 
+use AdeMS\Dapur\Dashboard\KepalaMenu;
 use AdeMS\Dapur\Dashboard\PenjagaIzin;
 use AdeMS\Dapur\Organisasi\Handler\AksesHandler;
+use AdeMS\Dapur\Organisasi\Handler\LogoHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiDetailHandler;
 use AdeMS\Dapur\Organisasi\Handler\OrganisasiHandler;
 use AdeMS\Dapur\Organisasi\Handler\PeranHandler;
@@ -34,12 +36,28 @@ final class ConfigProvider
         $menu = ['label' => 'Organisasi', 'ikon' => 'buildings', 'kelompok' => 'Pengaturan', 'urutan' => 105];
 
         return [
-            'organisasi'   => ['izin' => [], 'peran' => []],
+            // Izin modul ini sendiri, untuk mengurus organisasi tanpa menjadi Admin Organisasi (lihat Wewenang).
+            'organisasi'   => [
+                'izin'  => [
+                    Wewenang::ANGGOTA_KELOLA => ['label' => 'Kelola anggota', 'keterangan' => 'Mengundang, menangguhkan, dan mengeluarkan anggota, serta mengatur masa berlaku dan perannya'],
+                    Wewenang::RIWAYAT_LIHAT  => ['label' => 'Lihat riwayat', 'keterangan' => 'Melihat riwayat organisasi dan Siapa boleh apa'],
+                    Wewenang::DATA_UBAH      => ['label' => 'Ubah data organisasi', 'keterangan' => 'Mengubah nama, inisial, dan logo organisasi'],
+                ],
+                'peran' => [
+                    Wewenang::STAFF => [
+                        'label'      => 'Staff Administrasi',
+                        'modul'      => 'Organisasi',
+                        'izin'       => [Wewenang::ANGGOTA_KELOLA, Wewenang::RIWAYAT_LIHAT],
+                        'keterangan' => 'Mengurus anggota dan melihat riwayat, tanpa kuasa Admin Organisasi. Hanya bisa memberi peran yang izinnya juga ia miliki',
+                    ],
+                ],
+            ],
             'dashboard'    => [
                 'notifikasi' => [
                     ['nama' => 'organisasi.kabar', 'label' => 'Organisasi', 'ikon' => 'buildings', 'kelas' => SumberOrganisasi::class, 'urutan' => 15],
                 ],
                 'halaman' => [
+                    ['rute' => 'organisasi.logo', 'jalur' => PabrikLayanan::JALUR_LOGO . '/{kode:' . LogoOrganisasi::POLA_KODE . '}', 'handler' => LogoHandler::class],
                     ['rute' => 'organisasi.akses', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}/akses', 'handler' => AksesHandler::class],
                     ['rute' => 'organisasi.peran', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}/peran', 'handler' => PeranHandler::class, 'metode' => ['GET', 'POST']],
                     ['rute' => 'organisasi.detail', 'jalur' => PabrikLayanan::JALUR . '/{kode:[0-9A-Za-z]{22}}', 'handler' => OrganisasiDetailHandler::class, 'metode' => ['GET', 'POST']],
@@ -63,6 +81,10 @@ final class ConfigProvider
                     AksesHandler::class,
                     PeranHandler::class,
                     KelolaPeran::class,
+                    LogoOrganisasi::class,
+                    LogoHandler::class,
+                    // Organisasi yang sedang dipakai di bagian atas menu samping.
+                    KepalaMenu::class,
                     // Kunci 'izin' pada halaman dan menu dashboard dijawab oleh organisasi yang sedang dipakai user.
                     PenjagaIzin::class,
                 ], PabrikLayanan::class),
