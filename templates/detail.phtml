@@ -5,9 +5,17 @@
  *
  * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
  * @var list<array<string, mixed>> $anggota
- * @var list<array<string, mixed>> $undangan    undangan yang menunggu atau kedaluwarsa (hanya untuk pengelola)
+ * @var list<array<string, mixed>> $undangan    undangan yang menunggu atau kedaluwarsa (hanya untuk yang mengurus anggota)
  * @var list<array<string, mixed>> $riwayat
- * @var bool $bolehKelola         admin organisasi atau admin website
+ * @var bool $bolehPenuh          Admin Organisasi atau admin website: semuanya, termasuk peran dasar dan menyusun peran
+ * @var bool $bolehData           mengubah nama dan logo
+ * @var bool $bolehAnggota        mengurus anggota; yang bisa diubah hanya yang 'bisaDiatur'
+ * @var bool $bolehRiwayat        melihat riwayat dan "Siapa boleh apa"
+ * @var list<string> $peranTerkunci  peran modul berisi izin yang tidak dimiliki user ini: tidak bisa ia beri atau cabut
+ * @var list<array{nama: string, label: string}> $pengelolaWebsite
+ * @var bool $anggotaSaya         user ini anggota (boleh keluar sendiri)
+ * @var bool $adminTerakhir       user ini Admin Organisasi tetap terakhir, jadi belum bisa keluar
+ * @var bool $logoSiap
  * @var bool $adminWebsite
  * @var array<string, array<string, array{label: string, modul: string, izin: list<string>, keterangan: string}>> $peranModul modul => peran
  * @var array<string, string> $labelPeran
@@ -37,7 +45,10 @@ $o = $this->organisasi;
 $this->headTitle($o->nama);
 $csrf    = '<input type="hidden" name="' . $this->escapeHtmlAttr($this->fieldCsrf) . '" value="' . $this->escapeHtmlAttr($this->tokenCsrf) . '">';
 $aksi    = $this->escapeHtmlAttr($this->alamatDetail);
-$kelola  = $this->bolehKelola;
+$penuh   = $this->bolehPenuh;
+$urus    = $this->bolehAnggota;
+$kunci   = $this->peranTerkunci;
+$terkunci = '<span class="d-block small text-body-secondary"><i class="bi bi-lock me-1"></i>Berisi izin yang tidak Anda miliki, jadi hanya bisa diatur Admin Organisasi.</span>';
 $lengkap = $this->lengkap;
 $adaModul = $this->peranModul !== [];
 // Jam mengikuti format jam akun bila inti Dapur sudah punya tanggal()->jam() (2.14).
@@ -82,8 +93,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
 <div class="container py-4">
     <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $this->escapeHtmlAttr($this->alamat) ?>"><i class="bi bi-arrow-left me-1"></i>Organisasi</a></nav>
     <div class="card mb-4">
-        <div class="card-body py-3 d-flex align-items-center gap-2 flex-wrap">
-            <div class="flex-grow-1">
+        <div class="card-body py-3 d-flex align-items-center gap-3 flex-wrap">
+            <div class="flex-shrink-0"><?= $this->partial('organisasi::logo-pilih', ['organisasi' => $o, 'alamat' => $this->alamat, 'aksi' => $this->alamatDetail, 'csrf' => $csrf, 'ubah' => $this->logoSiap]) ?></div>
+            <div style="flex: 1 1 12rem; min-width: 0">
                 <h1 class="h4 mb-0"><?= $this->escapeHtml($o->nama) ?></h1>
                 <div class="small text-body-secondary">
                     <?= $o->keteranganNama() !== '' ? $this->escapeHtml($o->keteranganNama()) . ' · ' : '' ?><?= $berlaku ?> anggota
@@ -91,9 +103,14 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                 </div>
             </div>
             <?= $o->aktif ? '' : '<span class="badge text-bg-secondary">Nonaktif</span>' ?>
-<?php if ($kelola) : ?>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+<?php if ($penuh) : ?>
             <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatPeran) ?>"><i class="bi bi-person-badge me-1"></i>Peran</a>
+<?php endif ?>
+<?php if ($this->bolehRiwayat) : ?>
             <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatAkses) ?>"><i class="bi bi-shield-check me-1"></i>Siapa boleh apa</a>
+<?php endif ?>
+<?php if ($this->bolehData) : ?>
             <button class="btn btn-sm btn-outline-success" type="button" data-bs-toggle="collapse" data-bs-target="#orgUbah" aria-expanded="false"><i class="bi bi-pencil me-1"></i>Ubah</button>
 <?php endif ?>
 <?php if ($this->adminWebsite) : ?>
@@ -103,8 +120,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                     <?= $o->aktif ? 'data-judul="Nonaktifkan Organisasi" data-tombol="Nonaktifkan" data-bahaya="1" data-konfirmasi="' . $this->escapeHtmlAttr('<b>' . $this->escapeHtml($o->nama) . '</b> akan dinonaktifkan. Anggotanya tidak bisa memakainya sampai diaktifkan lagi. Lanjutkan?') . '"' : '' ?>><?= $o->aktif ? 'Nonaktifkan' : 'Aktifkan' ?></button>
             </form>
 <?php endif ?>
+            </div>
         </div>
-<?php if ($kelola) : ?>
+<?php if ($this->bolehData) : ?>
         <div class="collapse border-top" id="orgUbah">
             <form method="post" action="<?= $aksi ?>" class="card-body row g-3" autocomplete="off"><?= $csrf ?>
                 <input type="hidden" name="aksi" value="ubah">
@@ -127,7 +145,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
     </div>
 
 <?= $this->partial('organisasi::pesan', ['pesan' => $this->pesan, 'galat' => $this->galat]) ?>
-<?php if ($kelola && ! $lengkap) : ?>
+<?php if ($urus && ! $lengkap) : ?>
     <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?= $this->escapeHtml($this->pesanPasang) ?></div>
 <?php endif ?>
 
@@ -135,7 +153,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
         <div class="card-header fw-semibold"><i class="bi bi-people me-2"></i>Anggota</div>
         <div class="table-responsive">
             <table class="table align-middle mb-0 org-blok org-anggota">
-                <thead><tr><th>Nama</th><th>Peran</th><th>Peran modul</th><?= $kelola && $lengkap ? '<th class="text-nowrap">Masa berlaku</th>' : '' ?><?= $kelola ? '<th class="text-end"><span class="visually-hidden">Tindakan</span></th>' : '' ?></tr></thead>
+                <thead><tr><th>Nama</th><th>Peran</th><th>Peran modul</th><?= $urus && $lengkap ? '<th class="text-nowrap">Masa berlaku</th>' : '' ?><?= $urus ? '<th class="text-end"><span class="visually-hidden">Tindakan</span></th>' : '' ?></tr></thead>
                 <tbody>
 <?php foreach ($this->anggota as $a) : $kodeUser = (string) $a['kode']; $admin = $a['peran'] === KelolaOrganisasi::PERAN_ADMIN; ?>
                     <tr<?= $a['berlaku'] ? '' : ' class="table-secondary"' ?>>
@@ -150,7 +168,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                             <div class="small text-body-secondary text-break"><?= $this->escapeHtml($a['email']) ?></div>
                         </td>
                         <td class="org-a-peran" data-label="Peran">
-<?php if ($kelola && $kodeUser !== '') : ?>
+<?php if ($penuh && $kodeUser !== '') : ?>
                             <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
                                 <input type="hidden" name="aksi" value="peran"><input type="hidden" name="user" value="<?= $this->escapeHtmlAttr($kodeUser) ?>">
                                 <select class="form-select form-select-sm organisasi-kirim-saat-ganti" name="peran" aria-label="Peran <?= $this->escapeHtmlAttr($a['nama']) ?>">
@@ -174,7 +192,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
 <?php endforeach ?>
 <?php endif ?>
                         </td>
-<?php if ($kelola && $lengkap) : ?>
+<?php if ($urus && $lengkap) : ?>
                         <td class="small text-nowrap org-a-masa" data-label="Masa berlaku">
 <?php if ($a['berakhir'] === null) : ?>
                             <span class="text-body-secondary">Tanpa batas</span>
@@ -184,9 +202,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
 <?php endif ?>
                         </td>
 <?php endif ?>
-<?php if ($kelola) : ?>
+<?php if ($urus) : ?>
                         <td class="text-end text-nowrap org-a-aksi">
-<?php if ($kodeUser !== '') : ?>
+<?php if ($kodeUser !== '' && $a['bisaDiatur']) : ?>
                             <div class="dropdown">
                                 <button class="btn btn-sm btn-link link-secondary" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="Tindakan untuk <?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-three-dots-vertical"></i></button>
                                 <ul class="dropdown-menu dropdown-menu-end">
@@ -205,14 +223,16 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
 <?php else : ?>
                                     <li><button class="dropdown-item" type="button" data-org-tangguh="1" data-org-user="<?= $this->escapeHtmlAttr($kodeUser) ?>" data-org-nama="<?= $this->escapeHtmlAttr($a['nama']) ?>"><i class="bi bi-pause-circle me-2"></i>Tangguhkan…</button></li>
 <?php endif ?>
-                                    <li><hr class="dropdown-divider"></li>
+<?= $a['diriSendiri'] ? '' : '                                    <li><hr class="dropdown-divider"></li>' ?>
 <?php endif ?>
+<?php if (! $a['diriSendiri']) : /* Diri sendiri: lewat "Keluar" di bawah halaman. */ ?>
                                     <li>
                                         <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
                                             <input type="hidden" name="aksi" value="keluarkan"><input type="hidden" name="user" value="<?= $this->escapeHtmlAttr($kodeUser) ?>">
                                             <button class="dropdown-item text-danger" data-judul="Keluarkan Anggota" data-tombol="Keluarkan" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Keluarkan <b>' . $this->escapeHtml($a['nama']) . '</b> dari organisasi ini? Semua peran modulnya ikut dicabut.') ?>"><i class="bi bi-person-dash me-2"></i>Keluarkan</button>
                                         </form>
                                     </li>
+<?php endif ?>
                                 </ul>
                             </div>
 <?php endif ?>
@@ -223,9 +243,10 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                 </tbody>
             </table>
         </div>
+<?= $this->partial('organisasi::pengelola-website', ['pengelola' => $this->pengelolaWebsite]) ?>
     </div>
 
-<?php if ($kelola) : ?>
+<?php if ($urus) : ?>
 <?php if ($this->undangan !== []) : ?>
     <div class="card mb-4" id="orgUndangan">
         <div class="card-header fw-semibold"><i class="bi bi-envelope-paper me-2"></i>Undangan (<?= count($this->undangan) ?>)</div>
@@ -244,6 +265,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                 </div>
                 <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
                     <span class="badge <?= $tunggu ? 'text-bg-info' : 'text-bg-secondary' ?>"><?= $this->escapeHtml($u['labelStatus']) ?></span>
+<?php if ($u['bisaDiatur']) : ?>
                     <form method="post" action="<?= $aksi ?>"><?= $csrf ?>
                         <input type="hidden" name="aksi" value="undangan_ulang"><input type="hidden" name="undangan" value="<?= $this->escapeHtmlAttr($u['kode']) ?>">
                         <button class="btn btn-sm btn-outline-success" title="Kirim ulang undangan"><i class="bi bi-send"></i><span class="d-none d-sm-inline ms-1">Kirim ulang</span><span class="visually-hidden d-sm-none">Kirim ulang</span></button>
@@ -253,6 +275,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                         <input type="hidden" name="aksi" value="undangan_batal"><input type="hidden" name="undangan" value="<?= $this->escapeHtmlAttr($u['kode']) ?>">
                         <button class="btn btn-sm btn-outline-danger" title="Batalkan undangan" data-judul="Batalkan Undangan" data-tombol="Batalkan undangan" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Batalkan undangan untuk <b>' . $this->escapeHtml($u['email']) . '</b>? Ia tidak bisa lagi menerimanya.') ?>"><i class="bi bi-x-lg"></i><span class="d-none d-sm-inline ms-1">Batalkan</span><span class="visually-hidden d-sm-none">Batalkan</span></button>
                     </form>
+<?php endif ?>
 <?php endif ?>
                 </div>
             </li>
@@ -278,7 +301,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                     <div class="col-md-3">
                         <label class="form-label" for="anggotaPeran">Peran</label>
                         <select class="form-select" id="anggotaPeran" name="peran">
-<?php foreach ($this->labelPeran as $nilai => $label) : ?>
+<?php foreach ($penuh ? $this->labelPeran : array_diff_key($this->labelPeran, [KelolaOrganisasi::PERAN_ADMIN => 1]) as $nilai => $label) : ?>
                             <option value="<?= $nilai ?>"<?= $nilai === $this->formPeran ? ' selected' : '' ?>><?= $this->escapeHtml($label) ?></option>
 <?php endforeach ?>
                         </select>
@@ -287,13 +310,14 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                     <div class="col-md-8" id="anggotaModul">
                         <div class="form-label">Peran modul</div>
 <?php foreach ($this->peranModul as $modul => $daftar) : ?>
-<?php foreach ($daftar as $nama => $p) : $id = 'undang-' . preg_replace('/[^A-Za-z0-9]/', '-', $nama); ?>
+<?php foreach ($daftar as $nama => $p) : $gembok = in_array($nama, $kunci, true); $id = 'undang-' . preg_replace('/[^A-Za-z0-9]/', '-', $nama); ?>
                         <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>"<?= in_array($nama, $this->formModul, true) ? ' checked' : '' ?>>
+                            <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>"<?= $gembok ? ' disabled data-org-kunci' : (in_array($nama, $this->formModul, true) ? ' checked' : '') ?>>
                             <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml(($modul !== 'Lainnya' ? $modul . ': ' : '') . $p['label']) ?>
 <?php if ($p['keterangan'] !== '') : ?>
                                 <span class="d-block small text-body-secondary"><?= $this->escapeHtml($p['keterangan']) ?></span>
 <?php endif ?>
+<?= $gembok ? $terkunci : '' ?>
                             </label>
                         </div>
 <?php endforeach ?>
@@ -320,7 +344,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
             </form>
         </div>
     </div>
+<?php endif ?>
 
+<?php if ($this->bolehRiwayat) : ?>
     <div class="card mb-4">
         <div class="card-header fw-semibold"><i class="bi bi-clock-history me-2"></i>Riwayat</div>
 <?php if ($this->riwayat === []) : ?>
@@ -344,7 +370,28 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
         </div>
 <?php endif ?>
     </div>
+<?php endif ?>
 
+<?php if ($this->anggotaSaya) : ?>
+    <div class="card mb-4" id="orgKeluar">
+        <div class="card-body d-flex align-items-center gap-3 flex-wrap">
+            <div style="flex: 1 1 16rem">
+                <div class="fw-semibold">Keanggotaan Anda</div>
+                <div class="small text-body-secondary"><?= $this->adminTerakhir
+                    ? 'Anda satu-satunya Admin Organisasi tetap. Angkat Admin Organisasi lain dulu sebelum keluar.'
+                    : 'Bila keluar, semua hak Anda di organisasi ini dicabut dan Admin Organisasi dikabari. Untuk kembali, Anda perlu diundang lagi.' ?></div>
+            </div>
+<?php if (! $this->adminTerakhir) : ?>
+            <form method="post" action="<?= $aksi ?>" class="ms-auto"><?= $csrf ?>
+                <input type="hidden" name="aksi" value="keluar">
+                <button class="btn btn-sm btn-outline-danger" data-judul="Keluar dari Organisasi" data-tombol="Keluar" data-bahaya="1" data-konfirmasi="<?= $this->escapeHtmlAttr('Keluar dari <b>' . $this->escapeHtml($o->nama) . '</b>? Semua hak Anda di organisasi ini dicabut.') ?>"><i class="bi bi-box-arrow-right me-1"></i>Keluar dari organisasi</button>
+            </form>
+<?php endif ?>
+        </div>
+    </div>
+<?php endif ?>
+
+<?php if ($urus) : ?>
 <?php if ($adaModul) : ?>
     <div class="modal fade" id="orgPeranModul" tabindex="-1" aria-labelledby="orgPeranModulJudul" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -357,14 +404,15 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                 <div class="modal-body">
 <?php foreach ($this->peranModul as $modul => $daftar) : ?>
                     <div class="fw-semibold small text-uppercase text-body-secondary mt-2 mb-1"><?= $this->escapeHtml($modul) ?></div>
-<?php foreach ($daftar as $nama => $p) : $id = 'peran-' . preg_replace('/[^A-Za-z0-9]/', '-', $nama); ?>
+<?php foreach ($daftar as $nama => $p) : $gembok = in_array($nama, $kunci, true); $id = 'peran-' . preg_replace('/[^A-Za-z0-9]/', '-', $nama); ?>
                     <div class="d-flex align-items-start gap-2 mb-2" data-org-baris="<?= $this->escapeHtmlAttr($nama) ?>">
                         <div class="form-check flex-grow-1">
-                            <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>">
+                            <input class="form-check-input" type="checkbox" name="peran_modul[]" value="<?= $this->escapeHtmlAttr($nama) ?>" id="<?= $this->escapeHtmlAttr($id) ?>"<?= $gembok ? ' disabled data-org-kunci' : '' ?>>
                             <label class="form-check-label" for="<?= $this->escapeHtmlAttr($id) ?>"><?= $this->escapeHtml($p['label']) ?>
 <?php if ($p['keterangan'] !== '') : ?>
                                 <span class="d-block small text-body-secondary"><?= $this->escapeHtml($p['keterangan']) ?></span>
 <?php endif ?>
+<?= $gembok ? $terkunci : '' ?>
                             </label>
                         </div>
 <?php if ($lengkap) : ?>
@@ -457,7 +505,7 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
     if (peran && modul) {
         const atur = () => {
             const admin = peran.value === 'admin';
-            modul.querySelectorAll('input[type=checkbox]').forEach((c) => { c.disabled = admin; });
+            modul.querySelectorAll('input[type=checkbox]').forEach((c) => { c.disabled = admin || c.hasAttribute('data-org-kunci'); });
             document.getElementById('anggotaModulAdmin').hidden = !admin;
         };
         peran.addEventListener('change', atur);
@@ -470,7 +518,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
         const selaras = (baris) => {
             const tgl = baris.querySelector('input[type=date]');
             if (tgl) {
-                tgl.disabled = !baris.querySelector('input[type=checkbox]').checked;
+                const c = baris.querySelector('input[type=checkbox]');
+                // Peran yang terkunci hanya ditampilkan; server membiarkannya apa adanya.
+                tgl.disabled = !c.checked || c.hasAttribute('data-org-kunci');
             }
         };
         jendelaPeran.querySelectorAll('[data-org-baris]').forEach((b) => b.querySelector('input[type=checkbox]').addEventListener('change', () => selaras(b)));
