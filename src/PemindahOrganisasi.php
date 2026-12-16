@@ -8,7 +8,7 @@ use AdeMS\Dapur\User\Gabung\KonteksGabung;
 use AdeMS\Dapur\User\Gabung\PemindahAkun;
 
 /**
- * Memindahkan keanggotaan organisasi dan undangan saat dua akun digabungkan (adems/dapur-user 2.15).
+ * Memindahkan keanggotaan organisasi, undangan, dan pilihan sebagai pemakai akses dari organisasi lain saat dua akun digabungkan (adems/dapur-user 2.15).
  *
  * Organisasi yang hanya diikuti akun B pindah apa adanya. Bila keduanya anggota organisasi yang sama:
  * - keanggotaan yang sudah dikeluarkan tidak dihitung: yang dipakai adalah keanggotaan yang masih ada;
@@ -26,7 +26,7 @@ final class PemindahOrganisasi implements PemindahAkun
 
     public function tabel(): array
     {
-        return ['organisasi_anggota', 'organisasi_undangan'];
+        return ['organisasi_anggota', 'organisasi_undangan', 'organisasi_hubungan_anggota'];
     }
 
     public function alasanDitolak(KonteksGabung $k): ?string
@@ -53,6 +53,9 @@ final class PemindahOrganisasi implements PemindahAkun
 
         if ($k->ada('organisasi_undangan')) {
             $this->pindahUndangan($k);
+        }
+        if ($k->ada('organisasi_hubungan_anggota')) {
+            $this->pindahPemakai($k);
         }
     }
 
@@ -122,6 +125,14 @@ final class PemindahOrganisasi implements PemindahAkun
             }
         }
         $k->jalankan("DELETE FROM {$tabel} WHERE anggota_id = ?", [$b]);
+    }
+
+    /** Pilihan B sebagai pemakai akses dari organisasi lain pindah ke A, kecuali A sudah dipilih juga. */
+    private function pindahPemakai(KonteksGabung $k): void
+    {
+        $tabel = $k->tabel('organisasi_hubungan_anggota');
+        $k->jalankan("DELETE FROM {$tabel} WHERE user_id = ? AND hubungan_id IN (SELECT x.hubungan_id FROM (SELECT hubungan_id FROM {$tabel} WHERE user_id = ?) x)", [$k->b->id, $k->a->id]);
+        $k->ganti('organisasi_hubungan_anggota', 'user_id');
     }
 
     /** Undangan B ikut pindah; yang masih menunggu ditutup bila A sudah anggota atau juga sedang diundang di sana. */
