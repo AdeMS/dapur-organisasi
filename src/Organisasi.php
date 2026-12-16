@@ -16,6 +16,8 @@ final class Organisasi
         public readonly bool $aktif,
         public readonly string $dibuatPada,
         public readonly ?string $inisial = null,
+        /** Kode gambar logo (LogoOrganisasi), atau null bila belum ada. */
+        public readonly ?string $logo = null,
     ) {
     }
 
@@ -31,6 +33,7 @@ final class Organisasi
             (int) $b['aktif'] === 1,
             (string) $b['dibuat_pada'],
             isset($b['inisial']) && $b['inisial'] !== '' ? (string) $b['inisial'] : null,
+            isset($b['logo']) && $b['logo'] !== '' ? (string) $b['logo'] : null,
         );
     }
 
@@ -40,7 +43,18 @@ final class Organisasi
         return $this->namaSingkat ?? $this->nama;
     }
 
-    /** Nama singkat dan inisial yang terisi, mis. "Asianet · AMT" (kosong bila keduanya kosong). */
+    /** Pengganti logo yang belum ada: inisial, atau huruf pertama tiap kata nama pendek; paling banyak 3 huruf. */
+    public function hurufLogo(): string
+    {
+        if ($this->inisial !== null) {
+            return mb_strtoupper(mb_substr((string) preg_replace('/[^\p{L}\p{N}]/u', '', $this->inisial), 0, 3));
+        }
+        $kata = array_diff(preg_split('/[^\p{L}\p{N}]+/u', $this->namaPendek(), -1, PREG_SPLIT_NO_EMPTY) ?: [], ['PT', 'CV', 'Tbk']);
+
+        return mb_strtoupper(implode('', array_map(static fn (string $k): string => mb_substr($k, 0, 1), array_slice($kata, 0, 3))));
+    }
+
+    /** Nama singkat dan inisial yang terisi, mis. "Contoh Jaringan · CJN" (kosong bila keduanya kosong). */
     public function keteranganNama(): string
     {
         return implode(' · ', array_filter([$this->namaSingkat, $this->inisial], static fn (?string $s): bool => $s !== null));
