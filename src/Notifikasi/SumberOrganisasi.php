@@ -20,6 +20,7 @@ use Throwable;
  *
  * - undangan yang menunggu jawaban user ini, dengan tombol Terima dan Tolak (tetap ada sampai dijawab);
  * - jawaban atas undangan yang ia kirim, selama seminggu;
+ * - untuk Admin Organisasi, selama seminggu: anggota yang keluar sendiri, dan Admin Website yang bergabung sendiri;
  * - keanggotaan atau peran modul yang berakhir dalam seminggu: miliknya sendiri, dan milik anggota lain di organisasi
  *   tempat ia menjadi admin.
  */
@@ -89,6 +90,20 @@ final class SumberOrganisasi implements SumberNotifikasi
                     tautan: $this->alamat . '/' . rawurlencode($u['organisasi']->kode),
                     tingkat: $terima ? Pemberitahuan::SUKSES : Pemberitahuan::PERINGATAN,
                     ikon: $terima ? 'person-check' : 'person-x',
+                );
+            }
+
+            foreach ($this->kelola->kabarAdmin($user->id, $this->lingkup, self::HARI_PENGINGAT) as $b) {
+                $keluar  = $b['peristiwa'] === KelolaOrganisasi::KELUAR_SENDIRI;
+                $hasil[] = new Notifikasi(
+                    kunci: 'peristiwa:' . $b['id'],
+                    judul: $keluar ? "{$b['user']} keluar dari {$b['organisasi']}" : "Admin Website {$b['user']} bergabung ke {$b['organisasi']}",
+                    keterangan: $keluar ? 'Ia keluar atas kemauannya sendiri; semua perannya dicabut.' : 'Ia memasukkan dirinya sendiri sebagai anggota. Periksa riwayat bila ini tidak Anda ketahui.',
+                    waktu: $b['waktu'],
+                    waktuTeks: Tampil::waktu($b['waktu'], $this->zona),
+                    tautan: $this->alamat . '/' . rawurlencode($b['organisasi_kode']),
+                    tingkat: $keluar ? Pemberitahuan::INFO : Pemberitahuan::PERINGATAN,
+                    ikon: $keluar ? 'box-arrow-right' : 'shield-exclamation',
                 );
             }
 
