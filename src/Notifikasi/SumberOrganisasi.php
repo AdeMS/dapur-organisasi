@@ -7,6 +7,7 @@ namespace AdeMS\Dapur\Organisasi\Notifikasi;
 use AdeMS\Dapur\Dashboard\Beranda\Pemberitahuan;
 use AdeMS\Dapur\Dashboard\Notifikasi\Notifikasi;
 use AdeMS\Dapur\Dashboard\Notifikasi\SumberNotifikasi;
+use AdeMS\Dapur\Organisasi\KelolaHubungan;
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
 use AdeMS\Dapur\Organisasi\KelolaUndangan;
 use AdeMS\Dapur\Organisasi\Tampil;
@@ -22,7 +23,9 @@ use Throwable;
  * - jawaban atas undangan yang ia kirim, selama seminggu;
  * - untuk Admin Organisasi, selama seminggu: anggota yang keluar sendiri, dan Admin Website yang bergabung sendiri;
  * - keanggotaan atau peran modul yang berakhir dalam seminggu: miliknya sendiri, dan milik anggota lain di organisasi
- *   tempat ia menjadi admin.
+ *   tempat ia menjadi admin;
+ * - untuk Admin Organisasi, akses antar organisasi: tawaran yang menunggu jawaban, jawaban atas tawarannya, akses yang
+ *   ditutup pemberinya, yang segera berakhir, dan yang diatur Admin Website.
  */
 final class SumberOrganisasi implements SumberNotifikasi
 {
@@ -35,6 +38,7 @@ final class SumberOrganisasi implements SumberNotifikasi
         /** Alamat halaman daftar organisasi. */
         private readonly string $alamat,
         private readonly DateTimeZone $zona,
+        private readonly ?KelolaHubungan $hubungan = null,
     ) {
     }
 
@@ -94,6 +98,19 @@ final class SumberOrganisasi implements SumberNotifikasi
             }
 
             foreach ($this->kelola->kabarAdmin($user->id, $this->lingkup, self::HARI_PENGINGAT) as $b) {
+                if ($b['peristiwa'] === KelolaOrganisasi::HUB_WEBSITE) {
+                    $hasil[] = new Notifikasi(
+                        kunci: 'peristiwa:' . $b['id'],
+                        judul: "Admin Website {$b['pelaku']} mengatur akses antar organisasi di {$b['organisasi']}",
+                        keterangan: $b['keterangan'],
+                        waktu: $b['waktu'],
+                        waktuTeks: Tampil::waktu($b['waktu'], $this->zona),
+                        tautan: $this->alamatHubungan($b['organisasi_kode']),
+                        tingkat: Pemberitahuan::PERINGATAN,
+                        ikon: 'shield-exclamation',
+                    );
+                    continue;
+                }
                 $keluar  = $b['peristiwa'] === KelolaOrganisasi::KELUAR_SENDIRI;
                 $hasil[] = new Notifikasi(
                     kunci: 'peristiwa:' . $b['id'],
@@ -105,6 +122,10 @@ final class SumberOrganisasi implements SumberNotifikasi
                     tingkat: $keluar ? Pemberitahuan::INFO : Pemberitahuan::PERINGATAN,
                     ikon: $keluar ? 'box-arrow-right' : 'shield-exclamation',
                 );
+            }
+
+            foreach ($this->hubungan?->kabar($user->id, $this->lingkup, self::HARI_PENGINGAT) ?? [] as $k) {
+                $hasil[] = $this->kabarHubungan($k);
             }
 
             $kini = $this->kelola->hariIni();
@@ -131,5 +152,55 @@ final class SumberOrganisasi implements SumberNotifikasi
 
             return [];
         }
+    }
+
+    private function alamatHubungan(string $kodeOrganisasi): string
+    {
+        return $this->alamat . '/' . rawurlencode($kodeOrganisasi) . '/hubungan';
+    }
+
+    /** @param array{apa: string, organisasi: \AdeMS\Dapur\Organisasi\Organisasi, hubungan: array<string, mixed>} $k hasil KelolaHubungan::kabar() */
+    private function kabarHubungan(array $k): Notifikasi
+    {
+        $h      = $k['hubungan'];
+        $saya   = $k['organisasi'];
+        $lain   = $h['pemberi']->id === $saya->id ? $h['penerima'] : $h['pemberi'];
+        $jenis  = $this->hubungan?->daftar->labelJenis($h['modul'], $h['jenis']) ?? '';
+        $sampai = $h['berakhir'] !== null ? 'berlaku sampai ' . Tampil::tanggal($h['berakhir']) : 'tanpa batas waktu';
+        $waktu  = $h['diputuskan_pada'] ?? $h['dibuat_pada'];
+        $tutup  = $h['status'] === KelolaHubungan::DITANGGUHKAN ? 'ditangguhkan' : 'dicabut';
+        $terima = $h['status'] === KelolaHubungan::AKTIF;
+        [$judul, $keterangan, $tingkat, $ikon] = match ($k['apa']) {
+            'tawaran'  => [
+                "{$lain->nama} menawarkan akses ke datanya",
+                "Untuk {$saya->namaPendek()} sebagai {$jenis} · {$sampai} · jawab sebelum " . Tampil::tanggal(Tampil::hari($h['kedaluwarsa_pada'], $this->zona)),
+                Pemberitahuan::INFO, 'link-45deg',
+            ],
+            'dijawab'  => [
+                $lain->nama . ($terima ? ' menerima akses' : ' menolak akses'),
+                $terima ? "Sekarang bisa melihat data {$saya->namaPendek()} yang Anda buka · {$sampai}." : 'Tidak ada data yang terbuka.',
+                $terima ? Pemberitahuan::SUKSES : Pemberitahuan::PERINGATAN, $terima ? 'check2-circle' : 'x-circle',
+            ],
+            'ditutup'  => ["Akses dari {$lain->nama} {$tutup}", 'Datanya tidak lagi terlihat di ' . $saya->namaPendek() . '.', Pemberitahuan::PERINGATAN, 'lock'],
+            default    => [
+                ($h['pemberi']->id === $saya->id ? "Akses untuk {$lain->nama}" : "Akses dari {$lain->nama}") . ' berakhir ' . Tampil::jarak((string) $h['berakhir'], $this->kelola->hariIni()),
+                "{$jenis} · {$sampai}" . ($h['pemberi']->id === $saya->id ? '. Perpanjang bila masih diperlukan.' : ". Hubungi {$lain->namaPendek()} bila perlu diperpanjang."),
+                Pemberitahuan::PERINGATAN, 'hourglass-split',
+            ],
+        };
+        $waktu = $k['apa'] === 'berakhir' ? (string) $h['berakhir'] : $waktu;
+
+        return new Notifikasi(
+            // Status dan tanggal ikut di kunci, agar perubahan berikutnya menjadi kabar baru.
+            kunci: 'hubungan:' . substr(sha1(implode('|', [$k['apa'], $h['kode'], $h['status'], $saya->kode, $waktu])), 0, 24),
+            judul: $judul,
+            keterangan: $keterangan,
+            waktu: $waktu,
+            waktuTeks: $k['apa'] === 'berakhir' ? Tampil::tanggal($waktu) : Tampil::waktu($waktu, $this->zona),
+            tautan: $this->alamatHubungan($saya->kode),
+            tingkat: $tingkat,
+            ikon: $ikon,
+            tugas: $k['apa'] === 'tawaran',
+        );
     }
 }
