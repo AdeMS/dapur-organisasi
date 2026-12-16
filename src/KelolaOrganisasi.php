@@ -65,6 +65,18 @@ final class KelolaOrganisasi
     public const KELUAR_SENDIRI = 'keluar_sendiri';
     public const MASUK_SENDIRI = 'masuk_sendiri';
     public const LOGO          = 'logo';
+    public const HUB_BERI      = 'hub_beri';
+    public const HUB_UBAH      = 'hub_ubah';
+    public const HUB_ULANG     = 'hub_ulang';
+    public const HUB_TERIMA    = 'hub_terima';
+    public const HUB_TOLAK     = 'hub_tolak';
+    public const HUB_TANGGUH   = 'hub_tangguh';
+    public const HUB_LANJUT    = 'hub_lanjut';
+    public const HUB_CABUT     = 'hub_cabut';
+    public const HUB_LEWAT     = 'hub_lewat';
+    public const HUB_ORANG     = 'hub_orang';
+    /** Akses ke organisasi lain yang diatur Admin Website, bukan oleh organisasi itu sendiri. */
+    public const HUB_WEBSITE   = 'hub_website';
 
     public const LABEL_PERISTIWA = [
         self::BUAT        => 'Organisasi dibuat',
@@ -91,6 +103,17 @@ final class KelolaOrganisasi
         self::KELUAR_SENDIRI => 'Keluar sendiri',
         self::MASUK_SENDIRI => 'Admin Website bergabung',
         self::LOGO        => 'Logo diubah',
+        self::HUB_BERI    => 'Akses ditawarkan',
+        self::HUB_UBAH    => 'Akses diubah',
+        self::HUB_ULANG   => 'Tawaran akses dikirim ulang',
+        self::HUB_TERIMA  => 'Akses diterima',
+        self::HUB_TOLAK   => 'Akses ditolak',
+        self::HUB_TANGGUH => 'Akses ditangguhkan',
+        self::HUB_LANJUT  => 'Akses dilanjutkan',
+        self::HUB_CABUT   => 'Akses dicabut',
+        self::HUB_LEWAT   => 'Tawaran akses kedaluwarsa',
+        self::HUB_ORANG   => 'Pemakai akses diubah',
+        self::HUB_WEBSITE => 'Akses diatur Admin Website',
     ];
 
     // Keadaan keanggotaan.
@@ -118,6 +141,7 @@ final class KelolaOrganisasi
     private ?bool $lengkap  = null;
     private ?bool $peranBuatanTersedia = null;
     private ?bool $logoTersedia = null;
+    private ?bool $hubunganTersedia = null;
     /** @var array<int, DaftarIzin> daftar izin dengan peran buatan, per organisasi */
     private array $izinOrganisasi = [];
     private readonly DateTimeZone $zona;
@@ -173,16 +197,27 @@ final class KelolaOrganisasi
     public function peranBuatanTersedia(): bool
     {
         if ($this->peranBuatanTersedia === null) {
-            try {
-                $this->peranBuatanTersedia = $this->db->getPlatform()->getName() === 'PostgreSQL'
-                    ? $this->baris('SELECT to_regclass(?) AS ada', [$this->q($this->t->peranIzin)])[0]['ada'] !== null
-                    : in_array($this->t->peranIzin, Factory::createSourceFromAdapter($this->db)->getTableNames(), true);
-            } catch (Throwable) {
-                $this->peranBuatanTersedia = false;
-            }
+            $this->peranBuatanTersedia = $this->adaTabel($this->t->peranIzin);
         }
 
         return $this->peranBuatanTersedia;
+    }
+
+    /** Apakah tabel hubungan antar organisasi (1.5) sudah dipasang. */
+    public function hubunganTersedia(): bool
+    {
+        return $this->hubunganTersedia ??= $this->adaTabel($this->t->hubunganAnggota);
+    }
+
+    private function adaTabel(string $tabel): bool
+    {
+        try {
+            return $this->db->getPlatform()->getName() === 'PostgreSQL'
+                ? $this->baris('SELECT to_regclass(?) AS ada', [$this->q($tabel)])[0]['ada'] !== null
+                : in_array($tabel, Factory::createSourceFromAdapter($this->db)->getTableNames(), true);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     /** @return array<string, array{nama: string, keterangan: string, izin: list<string>}> kode => peran, urut nama */
@@ -337,10 +372,10 @@ final class KelolaOrganisasi
     public function buat(string $lingkup, string $nama, string $namaSingkat, string $inisial, int $adminId, ?int $pelakuId, string $ip = ''): Organisasi
     {
         [$nama, $namaSingkat, $inisial] = self::periksaNama($nama, $namaSingkat, $inisial);
-        if ($this->organisasiBernama($lingkup, $nama) !== null) {
+        if ($this->bernama($lingkup, $nama) !== null) {
             throw new GagalOrganisasi("Organisasi bernama {$nama} sudah ada.");
         }
-        if ($inisial !== '' && $this->organisasiBerinisial($lingkup, $inisial) !== null) {
+        if ($inisial !== '' && $this->berinisial($lingkup, $inisial) !== null) {
             throw new GagalOrganisasi("Inisial {$inisial} sudah dipakai organisasi lain.");
         }
 
@@ -365,11 +400,11 @@ final class KelolaOrganisasi
     public function ubah(Organisasi $o, string $nama, string $namaSingkat, string $inisial, ?int $pelakuId, string $ip = ''): void
     {
         [$nama, $namaSingkat, $inisial] = self::periksaNama($nama, $namaSingkat, $inisial);
-        $lain = $this->organisasiBernama($o->lingkup, $nama);
+        $lain = $this->bernama($o->lingkup, $nama);
         if ($lain !== null && $lain->id !== $o->id) {
             throw new GagalOrganisasi("Organisasi bernama {$nama} sudah ada.");
         }
-        $lain = $inisial === '' ? null : $this->organisasiBerinisial($o->lingkup, $inisial);
+        $lain = $inisial === '' ? null : $this->berinisial($o->lingkup, $inisial);
         if ($lain !== null && $lain->id !== $o->id) {
             throw new GagalOrganisasi("Inisial {$inisial} sudah dipakai organisasi lain.");
         }
@@ -806,9 +841,16 @@ final class KelolaOrganisasi
             : 'Admin Organisasi terakhir tidak bisa dikeluarkan. Jadikan anggota lain Admin Organisasi lebih dulu.');
 
         $lengkap = $this->lengkap();
-        $this->transaksiDb(function () use ($ada, $lengkap): void {
+        $this->transaksiDb(function () use ($o, $userId, $ada, $lengkap): void {
             $this->jalankan('UPDATE ' . $this->q($this->t->anggota) . ' SET aktif = 0' . ($lengkap ? ', berakhir = NULL, ditangguhkan_pada = NULL' : '') . ' WHERE id = ?', [$ada['id']]);
             $this->jalankan('DELETE FROM ' . $this->q($this->t->peran) . ' WHERE anggota_id = ?', [$ada['id']]);
+            if ($this->hubunganTersedia()) {
+                // Pilihannya sebagai pemakai akses dari organisasi lain ikut hilang, agar tidak hidup lagi bila ia kelak kembali.
+                $this->jalankan(
+                    'DELETE FROM ' . $this->q($this->t->hubunganAnggota) . ' WHERE user_id = ? AND hubungan_id IN (SELECT id FROM ' . $this->q($this->t->hubungan) . ' WHERE penerima_id = ?)',
+                    [$userId, $o->id],
+                );
+            }
         });
         $this->catat($o->id, $sendiri ? self::KELUAR_SENDIRI : self::KELUARKAN, $pelakuId, $userId, '', $ip);
     }
@@ -887,11 +929,11 @@ final class KelolaOrganisasi
     }
 
     /**
-     * Peristiwa yang dikabarkan ke semua Admin Organisasi dalam $hari hari terakhir: anggota yang keluar sendiri, dan
-     * Admin Website yang memasukkan dirinya sendiri. Hanya organisasi tempat user ini admin yang berlaku, dan bukan
+     * Peristiwa yang dikabarkan ke semua Admin Organisasi dalam $hari hari terakhir: anggota yang keluar sendiri,
+     * Admin Website yang memasukkan dirinya sendiri, dan akses ke organisasi lain yang diatur Admin Website. Hanya organisasi tempat user ini admin yang berlaku, dan bukan
      * perbuatannya sendiri. Terbaru dulu.
      *
-     * @return list<array{id: int, peristiwa: string, organisasi_kode: string, organisasi: string, user: string, waktu: string}>
+     * @return list<array{id: int, peristiwa: string, organisasi_kode: string, organisasi: string, user: string, pelaku: string, keterangan: string, waktu: string}>
      */
     public function kabarAdmin(int $userId, string $lingkup, int $hari = 7): array
     {
@@ -907,14 +949,16 @@ final class KelolaOrganisasi
             'organisasi_kode' => (string) $b['org_kode'],
             'organisasi'      => (string) $b['org_nama'],
             'user'            => (string) ($b['user_nama'] ?? 'Akun yang sudah dihapus'),
+            'pelaku'          => (string) ($b['pelaku_nama'] ?? 'Akun yang sudah dihapus'),
+            'keterangan'      => (string) ($b['keterangan'] ?? ''),
             'waktu'           => (string) $b['waktu'],
         ], $this->baris(
-            "SELECT r.id, r.peristiwa, r.waktu, o.kode AS org_kode, o.nama AS org_nama, u.nama AS user_nama FROM {$r} r JOIN {$o} o ON o.id = r.organisasi_id"
-            . " JOIN {$a} a ON a.organisasi_id = o.id AND a.user_id = ? LEFT JOIN {$u} u ON u.id = r.sasaran_id"
-            . " WHERE a.peran = ? AND {$syarat} AND o.aktif = 1 AND o.lingkup = ? AND r.peristiwa IN (?, ?) AND r.waktu >= ? AND (r.pelaku_id IS NULL OR r.pelaku_id <> ?)"
+            "SELECT r.id, r.peristiwa, r.keterangan, r.waktu, o.kode AS org_kode, o.nama AS org_nama, u.nama AS user_nama, p.nama AS pelaku_nama FROM {$r} r JOIN {$o} o ON o.id = r.organisasi_id"
+            . " JOIN {$a} a ON a.organisasi_id = o.id AND a.user_id = ? LEFT JOIN {$u} u ON u.id = r.sasaran_id LEFT JOIN {$u} p ON p.id = r.pelaku_id"
+            . " WHERE a.peran = ? AND {$syarat} AND o.aktif = 1 AND o.lingkup = ? AND r.peristiwa IN (?, ?, ?) AND r.waktu >= ? AND (r.pelaku_id IS NULL OR r.pelaku_id <> ?)"
             . ' ORDER BY r.waktu DESC, r.id DESC LIMIT 20',
             [
-                $userId, self::PERAN_ADMIN, ...$nilai, $lingkup, self::KELUAR_SENDIRI, self::MASUK_SENDIRI,
+                $userId, self::PERAN_ADMIN, ...$nilai, $lingkup, self::KELUAR_SENDIRI, self::MASUK_SENDIRI, self::HUB_WEBSITE,
                 $this->kini()->modify('-' . max(1, $hari) . ' days')->format('Y-m-d H:i:s'), $userId,
             ],
         ));
@@ -998,7 +1042,7 @@ final class KelolaOrganisasi
      *
      * @return array{0: string, 1: list<string>}
      */
-    private function syaratBerlaku(string $alias): array
+    public function syaratBerlaku(string $alias): array
     {
         return $this->lengkap()
             ? ["{$alias}.aktif = 1 AND {$alias}.ditangguhkan_pada IS NULL AND ({$alias}.berakhir IS NULL OR {$alias}.berakhir >= ?)", [$this->hariIni()]]
@@ -1114,7 +1158,8 @@ final class KelolaOrganisasi
         return 'peran ' . (self::LABEL_PERAN[$peran] ?? $peran) . ($berakhir !== null ? ", sampai {$berakhir}" : '') . ($peranModul !== [] ? '; ' . implode(', ', $peranModul) : '');
     }
 
-    private function organisasiBernama(string $lingkup, string $nama): ?Organisasi
+    /** Organisasi bernama persis ini di lingkup itu (huruf besar/kecil dianggap sama). */
+    public function bernama(string $lingkup, string $nama): ?Organisasi
     {
         $b = $this->baris(
             'SELECT * FROM ' . $this->q($this->t->organisasi) . ' WHERE lingkup = ? AND LOWER(nama) = ?',
@@ -1125,7 +1170,7 @@ final class KelolaOrganisasi
     }
 
     /** Organisasi lain di lingkup yang sama dengan inisial ini (huruf besar/kecil dianggap sama). */
-    private function organisasiBerinisial(string $lingkup, string $inisial): ?Organisasi
+    public function berinisial(string $lingkup, string $inisial): ?Organisasi
     {
         $b = $this->baris(
             'SELECT * FROM ' . $this->q($this->t->organisasi) . ' WHERE lingkup = ? AND LOWER(inisial) = ?',
