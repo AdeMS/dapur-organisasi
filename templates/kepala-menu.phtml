@@ -16,7 +16,8 @@
 $o      = $this->aktif;
 $isi    = $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '2.25rem'])
     . '<span class="dashboard-menu-kepala-teks flex-grow-1 text-start" style="min-width: 0"><span class="d-block fw-semibold text-truncate">' . $this->escapeHtml($o->namaPendek()) . '</span>'
-    . '<span class="d-block small text-body-secondary text-truncate">' . ($this->lain === [] ? 'Organisasi' : 'Ganti organisasi') . '</span></span>';
+    // Tanda panah sudah menunjukkan organisasinya bisa diganti; tulisannya hanya untuk pembaca layar.
+    . ($this->lain === [] ? '<span class="d-block small text-body-secondary text-truncate">Organisasi</span>' : '<span class="visually-hidden">Ganti organisasi</span>') . '</span>';
 $detail = $this->escapeHtmlAttr($this->alamat . '/' . rawurlencode($o->kode));
 ?>
 <?php if ($this->lain === []) : ?>
@@ -25,6 +26,9 @@ $detail = $this->escapeHtmlAttr($this->alamat . '/' . rawurlencode($o->kode));
 <button type="button" class="btn p-0 border-0 w-100 d-flex align-items-center gap-2" data-bs-toggle="collapse" data-bs-target="#orgKepalaLain" aria-expanded="false" aria-controls="orgKepalaLain" title="<?= $this->escapeHtmlAttr($o->nama) ?>"><?= $isi ?><i class="bi bi-chevron-expand text-body-secondary dashboard-menu-kepala-teks" aria-hidden="true"></i></button>
 <div class="collapse" id="orgKepalaLain">
     <div class="pt-2 d-grid gap-1" style="grid-template-columns: minmax(0, 1fr)">
+        <?php // Milik organisasi yang sedang dipakai, jadi langsung di bawah namanya dan terpisah dari pilihan organisasi lain. ?>
+        <a class="dashboard-menu-kepala-teks btn btn-sm p-1 w-100 d-flex align-items-center gap-2" href="<?= $detail ?>" title="Halaman <?= $this->escapeHtmlAttr($o->nama) ?>"><span class="d-inline-flex justify-content-center flex-shrink-0" style="width: 1.75rem"><i class="bi bi-buildings" aria-hidden="true"></i></span><span class="text-truncate">Halaman organisasi</span></a>
+        <hr class="dashboard-menu-kepala-teks my-1">
 <?php foreach ($this->lain as $l) : ?>
         <form method="post" action="<?= $this->escapeHtmlAttr($this->alamat) ?>">
             <input type="hidden" name="<?= $this->escapeHtmlAttr($this->fieldCsrf) ?>" value="<?= $this->escapeHtmlAttr($this->tokenCsrf) ?>">
@@ -33,7 +37,6 @@ $detail = $this->escapeHtmlAttr($this->alamat . '/' . rawurlencode($o->kode));
             <button class="btn btn-sm p-1 w-100 d-flex align-items-center gap-2" title="Pakai <?= $this->escapeHtmlAttr($l->nama) ?>"><?= $this->partial('organisasi::logo', ['organisasi' => $l, 'alamat' => $this->alamat, 'ukuran' => '1.75rem']) ?><span class="dashboard-menu-kepala-teks text-truncate text-start" style="min-width: 0"><?= $this->escapeHtml($l->namaPendek()) ?></span></button>
         </form>
 <?php endforeach ?>
-        <a class="dashboard-menu-kepala-teks small link-secondary px-1 py-1 text-truncate" href="<?= $detail ?>">Buka halaman <?= $this->escapeHtml($o->namaPendek()) ?></a>
     </div>
 </div>
 <?php endif ?>
