@@ -41,7 +41,8 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
         <ul class="list-group list-group-flush">
 <?php foreach ($this->undangan as $u) : $o = $u['organisasi']; ?>
             <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
-                <div style="flex: 1 1 16rem; min-width: 0">
+                <?= $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '2.5rem']) ?>
+                <div style="flex: 1 1 12rem; min-width: 0">
                     <div><span class="fw-semibold"><?= $this->escapeHtml($o->nama) ?></span><?= $o->keteranganNama() !== '' ? ' <span class="text-body-secondary small">(' . $this->escapeHtml($o->keteranganNama()) . ')</span>' : '' ?></div>
                     <div class="small">
                         Mengundang Anda sebagai <b><?= $this->escapeHtml(strtolower($u['labelPeran'])) ?></b><?= $u['labelModul'] !== [] ? ' · ' . $this->escapeHtml(implode(', ', $u['labelModul'])) : '' ?><?= $u['berakhirTampil'] !== null ? ' · berlaku sampai ' . $this->escapeHtml($u['berakhirTampil']) : '' ?>
@@ -73,7 +74,8 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
         <ul class="list-group list-group-flush">
 <?php foreach ($this->milik as $m) : $o = $m['organisasi']; $aktif = $o->kode === $this->kodeAktif; ?>
             <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
-                <div class="flex-grow-1">
+                <?= $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '2.5rem']) ?>
+                <div style="flex: 1 1 10rem; min-width: 0">
                     <a class="fw-semibold link-body-emphasis text-decoration-none" href="<?= $tautan($o) ?>"><?= $this->escapeHtml($o->nama) ?></a>
 <?php if ($o->keteranganNama() !== '') : ?>
                     <span class="text-body-secondary small">(<?= $this->escapeHtml($o->keteranganNama()) ?>)</span>
@@ -94,7 +96,8 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
 <?php endforeach ?>
 <?php foreach ($this->tidakBerlaku as $t) : $o = $t['organisasi']; $tangguh = $t['status'] === KelolaOrganisasi::STATUS_TANGGUH; ?>
             <li class="list-group-item d-flex align-items-center gap-2 flex-wrap">
-                <div class="flex-grow-1">
+                <?= $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '2.5rem']) ?>
+                <div style="flex: 1 1 10rem; min-width: 0">
                     <span class="fw-semibold text-body-secondary"><?= $this->escapeHtml($o->nama) ?></span>
                     <div class="small text-body-secondary">
                         <?= $tangguh
@@ -121,7 +124,12 @@ $tautan = fn (AdeMS\Dapur\Organisasi\Organisasi $o): string => $this->escapeHtml
                 <tbody>
 <?php foreach ($this->semua as $s) : $o = $s['organisasi']; ?>
                     <tr>
-                        <td><a class="link-body-emphasis" href="<?= $tautan($o) ?>"><?= $this->escapeHtml($o->nama) ?></a><?= $o->keteranganNama() !== '' ? ' <span class="text-body-secondary small">(' . $this->escapeHtml($o->keteranganNama()) . ')</span>' : '' ?></td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <?= $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '2rem']) ?>
+                                <div><a class="link-body-emphasis" href="<?= $tautan($o) ?>"><?= $this->escapeHtml($o->nama) ?></a><?= $o->keteranganNama() !== '' ? ' <span class="text-body-secondary small">(' . $this->escapeHtml($o->keteranganNama()) . ')</span>' : '' ?></div>
+                            </div>
+                        </td>
                         <td class="text-end"><?= $s['anggota'] ?></td>
                         <td><?= $o->aktif ? '<span class="badge text-bg-success">Aktif</span>' : '<span class="badge text-bg-secondary">Nonaktif</span>' ?></td>
                     </tr>
