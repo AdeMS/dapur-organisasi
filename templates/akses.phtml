@@ -9,6 +9,7 @@
  * @var array<string, array{label: string, izin: array<string, string>}> $modul awalan => [label, izin => keterangan]
  * @var string $pilihModul
  * @var list<array<string, mixed>> $susunan    anggota dengan 'izin': izin => daftar asal
+ * @var list<array{nama: string, label: string}> $pengelolaWebsite
  * @var int $jumlahIzin
  * @var array<string, string> $labelIzin       izin => label pendek
  * @var array<string, string> $labelPeran
@@ -188,6 +189,7 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
             <span class="ms-auto">Ketuk nama untuk melihat asal tiap hak.</span>
         </div>
 <?php endif ?>
+<?= $this->partial('organisasi::pengelola-website', ['pengelola' => $this->pengelolaWebsite]) ?>
     </div>
 
     <div class="card mb-4">
