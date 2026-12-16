@@ -1,0 +1,39 @@
+<?php
+/**
+ * Bagian atas menu samping: organisasi yang sedang dipakai. Bila user menjadi anggota beberapa organisasi, mengetuknya
+ * membuka organisasi lain di tempat (bukan menu melayang, karena menu samping punya gulirannya sendiri); memilih salah
+ * satunya langsung mengganti organisasi.
+ *
+ * Teks memakai kelas 'dashboard-menu-kepala-teks', yang disembunyikan halaman yang mengecilkan menu menjadi ikon.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $aktif
+ * @var list<AdeMS\Dapur\Organisasi\Organisasi> $lain
+ * @var string $alamat
+ * @var string $kembali
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+$o      = $this->aktif;
+$isi    = $this->partial('organisasi::logo', ['organisasi' => $o, 'alamat' => $this->alamat, 'ukuran' => '2.25rem'])
+    . '<span class="dashboard-menu-kepala-teks flex-grow-1 text-start" style="min-width: 0"><span class="d-block fw-semibold text-truncate">' . $this->escapeHtml($o->namaPendek()) . '</span>'
+    . '<span class="d-block small text-body-secondary text-truncate">' . ($this->lain === [] ? 'Organisasi' : 'Ganti organisasi') . '</span></span>';
+$detail = $this->escapeHtmlAttr($this->alamat . '/' . rawurlencode($o->kode));
+?>
+<?php if ($this->lain === []) : ?>
+<a class="d-flex align-items-center gap-2 link-body-emphasis text-decoration-none" href="<?= $detail ?>" title="<?= $this->escapeHtmlAttr($o->nama) ?>"><?= $isi ?></a>
+<?php else : ?>
+<button type="button" class="btn p-0 border-0 w-100 d-flex align-items-center gap-2" data-bs-toggle="collapse" data-bs-target="#orgKepalaLain" aria-expanded="false" aria-controls="orgKepalaLain" title="<?= $this->escapeHtmlAttr($o->nama) ?>"><?= $isi ?><i class="bi bi-chevron-expand text-body-secondary dashboard-menu-kepala-teks" aria-hidden="true"></i></button>
+<div class="collapse" id="orgKepalaLain">
+    <div class="pt-2 d-grid gap-1" style="grid-template-columns: minmax(0, 1fr)">
+<?php foreach ($this->lain as $l) : ?>
+        <form method="post" action="<?= $this->escapeHtmlAttr($this->alamat) ?>">
+            <input type="hidden" name="<?= $this->escapeHtmlAttr($this->fieldCsrf) ?>" value="<?= $this->escapeHtmlAttr($this->tokenCsrf) ?>">
+            <input type="hidden" name="aksi" value="pilih"><input type="hidden" name="kode" value="<?= $this->escapeHtmlAttr($l->kode) ?>">
+            <input type="hidden" name="kembali" value="<?= $this->escapeHtmlAttr($this->kembali) ?>">
+            <button class="btn btn-sm p-1 w-100 d-flex align-items-center gap-2" title="Pakai <?= $this->escapeHtmlAttr($l->nama) ?>"><?= $this->partial('organisasi::logo', ['organisasi' => $l, 'alamat' => $this->alamat, 'ukuran' => '1.75rem']) ?><span class="dashboard-menu-kepala-teks text-truncate text-start" style="min-width: 0"><?= $this->escapeHtml($l->namaPendek()) ?></span></button>
+        </form>
+<?php endforeach ?>
+        <a class="dashboard-menu-kepala-teks small link-secondary px-1 py-1 text-truncate" href="<?= $detail ?>">Buka halaman <?= $this->escapeHtml($o->namaPendek()) ?></a>
+    </div>
+</div>
+<?php endif ?>
