@@ -10,6 +10,8 @@
  * @var string $pilihModul
  * @var list<array<string, mixed>> $susunan    anggota dengan 'izin': izin => daftar asal
  * @var list<array{nama: string, label: string}> $pengelolaWebsite
+ * @var list<array<string, mixed>>|null $organisasiLain  organisasi lain yang bisa melihat data (null: tidak dipakai)
+ * @var string|null $alamatHubungan
  * @var int $jumlahIzin
  * @var array<string, string> $labelIzin       izin => label pendek
  * @var array<string, string> $labelPeran
@@ -206,5 +208,28 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
 <?php endforeach ?>
         </ul>
     </div>
+<?php if ($this->organisasiLain !== null) : ?>
+
+    <div class="card mb-4">
+        <div class="card-header d-flex align-items-center gap-2"><span class="fw-semibold me-auto"><i class="bi bi-link-45deg me-2"></i>Organisasi lain</span>
+<?php if ($this->alamatHubungan !== null) : ?>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatHubungan) ?>">Atur</a>
+<?php endif ?>
+        </div>
+<?php if ($this->organisasiLain === []) : ?>
+        <div class="card-body text-body-secondary">Tidak ada organisasi lain yang bisa melihat data organisasi ini.</div>
+<?php else : ?>
+        <ul class="list-group list-group-flush">
+<?php foreach ($this->organisasiLain as $h) : ?>
+            <li class="list-group-item">
+                <div><span class="fw-semibold"><?= $this->escapeHtml($h['nama']) ?></span> <span class="badge text-bg-light border fw-normal"><?= $this->escapeHtml($h['jenis'] . ' · ' . $h['tingkat']) ?></span></div>
+                <div class="small"><?= $this->escapeHtml($h['cakupan']) ?></div>
+                <div class="small text-body-secondary">Hanya melihat · <?= $h['berakhir'] !== null ? 'sampai ' . $this->escapeHtml($h['berakhir']) : 'tanpa batas waktu' ?> · bisa dipakai <?= (int) $h['pemakai'] ?> orang · <?= $h['dipakai'] !== null ? 'terakhir dipakai ' . $this->escapeHtml($h['dipakai']) : 'belum pernah dipakai' ?></div>
+            </li>
+<?php endforeach ?>
+        </ul>
+<?php endif ?>
+    </div>
+<?php endif ?>
 <?php endif ?>
 </div>
