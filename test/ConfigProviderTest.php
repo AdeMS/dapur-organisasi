@@ -19,7 +19,7 @@ final class ConfigProviderTest extends TestCase
         $pengaturan = new Pengaturan($config['dashboard']);
 
         $rute = array_column($pengaturan->halaman, 'handler', 'rute');
-        self::assertSame(['organisasi.akses', 'organisasi.peran', 'organisasi.detail', 'organisasi.daftar'], array_keys($rute));
+        self::assertSame(['organisasi.logo', 'organisasi.akses', 'organisasi.peran', 'organisasi.detail', 'organisasi.daftar'], array_keys($rute));
         self::assertSame(AksesHandler::class, $rute['organisasi.akses']);
         self::assertSame(['GET'], array_column($pengaturan->halaman, 'metode', 'rute')['organisasi.akses'], 'halaman akses hanya membaca');
 
