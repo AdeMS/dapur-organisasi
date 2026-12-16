@@ -20,7 +20,7 @@ use AdeMS\Dapur\Database\SkemaModul;
  *   beserta peran dan masa berlaku yang akan diberikan.
  *
  * Satu user boleh menjadi anggota beberapa organisasi. Nama organisasi punya dua bentuk pendek yang boleh kosong:
- * nama singkat (mis. Asianet) dan inisial (mis. AMT).
+ * nama singkat (mis. Contoh) dan inisial (mis. CJN). Kolom logo berisi kode gambarnya (lihat LogoOrganisasi).
  *
  * Keanggotaan dan tiap peran modul boleh punya tanggal berakhir (kolom berakhir, hari terakhir berlaku), dan anggota
  * bisa ditangguhkan (kolom ditangguhkan_pada) tanpa kehilangan perannya.
@@ -61,6 +61,7 @@ final class OrganisasiSkema implements SkemaModul
                 nama VARCHAR(150) NOT NULL,
                 nama_singkat VARCHAR(30) NULL,
                 inisial VARCHAR(10) NULL,
+                logo VARCHAR(32) NULL,
                 aktif SMALLINT NOT NULL DEFAULT 1,
                 dibuat_oleh {$ref} NULL,
                 dibuat_pada DATETIME NOT NULL,
@@ -149,8 +150,8 @@ final class OrganisasiSkema implements SkemaModul
         $t = new NamaTabel($k->awalan);
 
         return [
-            // Inisial organisasi (mis. AMT), boleh kosong; datang sesudah tabel organisasi pertama kali dibuat di tes.
-            $t->organisasi => ['inisial' => $k->kolomSql('VARCHAR(10) NULL')],
+            // Inisial organisasi (mis. CJN), boleh kosong; datang sesudah tabel organisasi pertama kali dibuat di tes.
+            $t->organisasi => ['inisial' => $k->kolomSql('VARCHAR(10) NULL'), 'logo' => $k->kolomSql('VARCHAR(32) NULL')],
             // 1.1: masa berlaku keanggotaan dan peran modul (hari terakhir berlaku), dan penangguhan anggota.
             $t->anggota    => ['berakhir' => $k->kolomSql('DATE NULL'), 'ditangguhkan_pada' => $k->kolomSql('DATETIME NULL')],
             $t->peran      => ['berakhir' => $k->kolomSql('DATE NULL')],
