@@ -14,8 +14,8 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
- * "Siapa boleh apa" (/organisasi/<kode>/akses): izin tiap anggota beserta asalnya. Hanya untuk yang boleh mengelola
- * organisasi (admin organisasi dan admin website); halaman ini hanya membaca.
+ * "Siapa boleh apa" (/organisasi/<kode>/akses): izin tiap anggota beserta asalnya. Untuk Admin Organisasi, admin
+ * website, dan yang berizin melihat riwayat (Wewenang::RIWAYAT_LIHAT); halaman ini hanya membaca.
  *
  * Tiga tampilan:
  * - tabel anggota x izin untuk satu modul (?modul=<awalan>, bawaan modul pertama);
@@ -32,7 +32,7 @@ final class AksesHandler extends HandlerOrganisasi
         if ($o === null || ! $this->bolehLihat($request, $user, $o)) {
             return $this->penyaji->halaman('organisasi::tidak-ada', $request, ['alamat' => $this->alamat], 404);
         }
-        if (! $this->bolehKelola($request, $user, $o)) {
+        if (! $this->wewenang($request, $user, $o)->riwayat()) {
             return $this->penyaji->halaman('organisasi::tidak-ada', $request, ['alamat' => $this->alamat], 403);
         }
 
@@ -56,6 +56,7 @@ final class AksesHandler extends HandlerOrganisasi
             'modul'        => $modul,
             'pilihModul'   => $pilih,
             'susunan'      => $susunan,
+            'pengelolaWebsite' => $this->pengelolaWebsite(),
             'jumlahIzin'   => count($daftar->izin),
             'labelIzin'    => $daftar->labelIzin,
             'labelPeran'   => KelolaOrganisasi::LABEL_PERAN,
