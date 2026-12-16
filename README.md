@@ -14,23 +14,26 @@ Yang diurus modul ini:
 - keanggotaan dan peran bisa diberi **masa berlaku**, dan anggota bisa **ditangguhkan** tanpa kehilangan perannya;
 - halaman **Siapa boleh apa** menunjukkan hak tiap anggota dan dari mana hak itu didapat;
 - undangan dan keanggotaan yang segera berakhir muncul di **lonceng** dashboard;
+- mengurus anggota bisa diserahkan kepada **Staff Administrasi** tanpa memberinya kuasa penuh;
+- **logo** dan nama organisasi yang sedang dipakai tampil di menu samping, dan bisa diganti di situ;
 - semua perubahan tercatat di **riwayat** organisasi.
 
 ## Kebutuhan
 
 - PHP 8.2 sampai 8.5
-- Dapur AdeMS dengan [adems/dapur-dashboard](https://github.com/AdeMS/dapur-dashboard) 2.19 atau lebih baru (ikut
+- Dapur AdeMS dengan [adems/dapur-dashboard](https://github.com/AdeMS/dapur-dashboard) 2.20 atau lebih baru (ikut
   terpasang otomatis, bersama [adems/dapur-user](https://github.com/AdeMS/dapur-user),
   [adems/dapur-email](https://github.com/AdeMS/dapur-email), dan
   [adems/dapur-database](https://github.com/AdeMS/dapur-database))
 - Database MySQL/MariaDB, PostgreSQL, atau SQLite
+- Untuk logo: ekstensi PHP `gd` dengan dukungan WebP, dan folder `data/upload/` yang bisa ditulis web server
 
 ## Pemasangan
 
 1. Tambahkan paket ke `composer.local.json` di folder inti Dapur, lalu jalankan `composer update`:
 
    ```json
-   { "require": { "adems/dapur-organisasi": "^1.3" } }
+   { "require": { "adems/dapur-organisasi": "^1.4" } }
    ```
 
 2. Aktifkan modulnya **sesudah** dashboard. Untuk satu website, di `config/website.php` website itu:
@@ -73,7 +76,45 @@ tanggal berakhir. Admin tetap terakhir tidak bisa dikeluarkan, diturunkan, ditan
 jadikan anggota lain admin lebih dulu.
 
 Admin website (admin website dan admin super) boleh membuat organisasi, melihat dan mengelola semua organisasi di website
-itu, serta menonaktifkan organisasi.
+itu, serta menonaktifkan organisasi. Kuasanya berasal dari website, bukan dari keanggotaan, jadi mereka tidak selalu ada
+di daftar anggota. Karena itu namanya ditulis di bawah daftar anggota dan di halaman Siapa boleh apa. Bila seorang admin
+website memasukkan dirinya sendiri menjadi anggota, semua Admin Organisasi dikabari lewat lonceng.
+
+### Mengurus organisasi tanpa kuasa penuh
+
+Modul ini mendaftarkan tiga izinnya sendiri, yang bisa dicentang di peran buatan:
+
+| Izin | Boleh |
+|---|---|
+| `organisasi.anggota.kelola` | Mengundang, menangguhkan, dan mengeluarkan anggota, serta mengatur masa berlaku dan peran modulnya |
+| `organisasi.riwayat.lihat` | Melihat riwayat dan Siapa boleh apa |
+| `organisasi.data.ubah` | Mengubah nama, nama singkat, inisial, dan logo |
+
+Peran bawaan **Staff Administrasi** berisi dua izin pertama.
+
+Supaya izin itu tidak bisa dipakai menaikkan hak, berlaku pengaman berikut (kelas `Wewenang`), juga lewat undangan:
+
+1. Ia hanya bisa memberi atau mencabut peran yang **semua izinnya juga ia miliki**. Peran lain tampil dengan tanda gembok
+   dan dibiarkan apa adanya. Jadi Staff Administrasi yang perlu memberikan peran Teknisi harus memegang peran yang
+   berisi izin teknisi itu juga.
+2. Ia tidak bisa mengubah **Admin Organisasi**, dan tidak bisa mengubah **keanggotaannya sendiri**.
+3. Mengangkat atau menurunkan Admin Organisasi dan menyusun peran buatan tetap hanya oleh Admin Organisasi.
+
+### Keluar dari organisasi
+
+Setiap anggota bisa keluar sendiri lewat tombol di bawah halaman organisasi; Admin Organisasi dikabari lewat lonceng.
+Admin tetap terakhir harus mengangkat penggantinya dulu. Untuk kembali, orang itu perlu diundang lagi.
+
+### Logo
+
+Logo diunggah di halaman organisasi (dipotong dan diperkecil di browser, lalu disimpan server sebagai WebP paling besar
+512 piksel). Filenya disimpan di `data/upload/organisasi/` di folder inti, atau folder lain:
+
+```php
+'organisasi' => ['folder_logo' => '/path/ke/folder'],
+```
+
+Logo hanya bisa dibuka user yang sudah masuk. Organisasi tanpa logo ditandai dengan inisialnya.
 
 ### Mengundang anggota
 
@@ -148,8 +189,8 @@ dibuka, oleh anggota yang memiliki izin itu di **organisasi yang sedang dipakai*
 
 ### Organisasi aktif
 
-User yang menjadi anggota beberapa organisasi memilih organisasi yang sedang dipakai (tombol **Pakai** di halaman
-Organisasi). Pilihan disimpan di session. Bila organisasi itu dinonaktifkan atau user dikeluarkan, organisasi pertama
+Organisasi yang sedang dipakai tampil di bagian atas menu samping. User yang menjadi anggota beberapa organisasi
+menggantinya di situ, atau dengan tombol **Pakai** di halaman Organisasi. Pilihan disimpan di session. Bila organisasi itu dinonaktifkan atau user dikeluarkan, organisasi pertama
 miliknya (urut nama) yang dipakai.
 
 Modul lain membacanya lewat layanan `OrganisasiAktif`:
@@ -225,7 +266,7 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 
 | Tabel | Isi |
 |---|---|
-| `organisasi` | kode, lingkup, nama, nama singkat, inisial, aktif |
+| `organisasi` | kode, lingkup, nama, nama singkat, inisial, aktif, kode logo |
 | `organisasi_anggota` | organisasi, user, peran dasar, aktif (anggota yang dikeluarkan tetap disimpan, nonaktif), tanggal berakhir, waktu ditangguhkan |
 | `organisasi_peran` | peran modul tiap anggota, dengan tanggal berakhirnya |
 | `organisasi_peran_buatan` | peran yang disusun organisasi: nama, keterangan, izin yang dikenal saat terakhir disimpan. Pada anggota dan undangan dicatat sebagai `buatan:<kode>` |
@@ -234,6 +275,18 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 | `organisasi_riwayat` | perubahan organisasi, anggota, peran, dan undangan: siapa, kapan, apa |
 
 Akun yang dihapus otomatis keluar dari semua organisasinya.
+
+## Memperbarui dari 1.3 ke 1.4
+
+1. Naikkan versinya di `composer.local.json` menjadi `"adems/dapur-organisasi": "^1.4"`, lalu `composer update "adems/*"`.
+   Butuh `adems/dapur-dashboard` ^2.20.
+2. **Wajib:** `php dapur pasang` (atau `php dapur pasang --website=<domain>`). Yang ditambahkan: kolom `logo` di tabel
+   `organisasi`. Tidak ada data yang diubah. Sebelum pasang, semuanya berjalan kecuali logo.
+3. Hapus cache konfigurasi semua website: `vendor/bin/dapur-website clear-config-cache --semua` (atau `composer
+   clear-config-cache` bila tanpa multi-website).
+
+Hak anggota yang sudah ada tidak berubah. Izin `organisasi.*` muncul sebagai izin baru di halaman Peran dan baru berlaku
+sesudah diberikan.
 
 ## Memperbarui dari 1.2 ke 1.3
 
