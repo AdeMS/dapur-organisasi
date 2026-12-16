@@ -154,6 +154,12 @@ abstract class HandlerOrganisasi implements RequestHandlerInterface
         return $this->alamatDetail($o) . '/peran';
     }
 
+    /** Halaman akses yang diberikan ke dan diterima dari organisasi lain. */
+    protected function alamatHubungan(Organisasi $o): string
+    {
+        return $this->alamatDetail($o) . '/hubungan';
+    }
+
     /** Organisasi dari kode di alamat, hanya bila terdaftar di website ini. */
     protected function organisasi(ServerRequestInterface $request): ?Organisasi
     {
