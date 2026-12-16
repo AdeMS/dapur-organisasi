@@ -9,10 +9,12 @@ use AdeMS\Dapur\Organisasi\GagalOrganisasi;
 use AdeMS\Dapur\Organisasi\Izin;
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
 use AdeMS\Dapur\Organisasi\KelolaUndangan;
+use AdeMS\Dapur\Organisasi\LogoOrganisasi;
 use AdeMS\Dapur\Organisasi\Organisasi;
 use AdeMS\Dapur\Organisasi\OrganisasiAktif;
 use AdeMS\Dapur\Organisasi\SuratOrganisasi;
 use AdeMS\Dapur\Organisasi\Tampil;
+use AdeMS\Dapur\Organisasi\Wewenang;
 use AdeMS\Dapur\User\DaftarUser;
 use AdeMS\Dapur\User\KataSandiSementara;
 use AdeMS\Dapur\User\PenyajiHalaman;
@@ -25,11 +27,13 @@ use DateTimeZone;
 use Laminas\Diactoros\Response\EmptyResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\UploadedFileInterface;
 
 /**
  * Detail satu organisasi (/organisasi/<kode>): data organisasi, anggota beserta peran dasar, peran modul, masa berlaku,
  * dan statusnya, undangan yang menunggu, dan riwayat. Bisa dibuka anggota yang keanggotaannya berlaku dan admin website;
- * diubah oleh admin organisasi dan admin website.
+ * diubah oleh Admin Organisasi dan admin website, dan sebagian oleh anggota yang berizin 'organisasi.*' (lihat Wewenang).
+ * Setiap anggota bisa keluar sendiri.
  *
  * Anggota baru masuk lewat UNDANGAN (email): orang yang diundang menjadi anggota setelah menerimanya.
  * - Akun yang sudah ada dikabari lewat lonceng dan halaman Organisasi, serta email bila pengiriman email aktif. Bila
@@ -65,6 +69,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         /** Alamat halaman membuat kata sandi dari tautan undangan (Pintu::alamatAturSandi()). */
         private readonly string $alamatAturSandi = '',
         private readonly ?SuratOrganisasi $suratOrganisasi = null,
+        private readonly ?LogoOrganisasi $logo = null,
     ) {
         parent::__construct($kelola, $izin, $aktif, $penyaji, $lingkup, $alamat, $zona, $daftarUser, $undangan);
     }
@@ -76,11 +81,13 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
             return $this->penyaji->halaman('organisasi::tidak-ada', $request, ['alamat' => $this->alamat], 404);
         }
 
-        $kelola  = $this->bolehKelola($request, $user, $o);
+        $w       = $this->wewenang($request, $user, $o);
+        $saya    = $this->kelola->keanggotaan($o->id, $user->id);
         $daftar  = $this->kelola->daftarIzin($o->id);
         $kini    = $this->kelola->hariIni();
         $anggota = array_map(fn (array $a): array => $a + [
             'diriSendiri'    => $a['user_id'] === $user->id,
+            'bisaDiatur'     => $w->bolehSentuh($a['user_id'], $a['peran']),
             'sejakTampil'    => $this->waktu($a['sejak']),
             'berakhirTampil' => $a['berakhir'] !== null ? Tampil::tanggal($a['berakhir']) : null,
             'berakhirJarak'  => $a['berakhir'] !== null ? Tampil::jarak($a['berakhir'], $kini) : null,
@@ -91,7 +98,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
                 'berlaku'  => $r['berlaku'],
             ], array_keys($a['peran_rinci']), $a['peran_rinci']),
         ], $this->kelola->anggota($o->id));
-        if (! $kelola) {
+        if (! $w->anggota() && ! $w->riwayat()) {
             // Anggota biasa hanya melihat rekan yang keanggotaannya berlaku (tanpa status penangguhan orang lain).
             $anggota = array_values(array_filter($anggota, static fn (array $a): bool => $a['berlaku']));
         }
@@ -99,9 +106,19 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         return $this->penyaji->halaman(self::TEMPLATE, $request, $pesan + $form + [
             'organisasi'    => $o,
             'anggota'       => $anggota,
-            'undangan'      => $kelola ? array_map($this->tampilUndangan(...), $this->undangan->untukOrganisasi($o->id)) : [],
-            'riwayat'       => $kelola ? array_map(fn (array $r): array => ['waktuTampil' => $this->waktu($r['waktu'])] + $r, $this->kelola->riwayat($o->id)) : [],
-            'bolehKelola'   => $kelola,
+            'undangan'      => $w->anggota() ? array_map(fn (array $u): array => $this->tampilUndangan($u) + [
+                'bisaDiatur' => self::bolehUndangan($w, $u),
+            ], $this->undangan->untukOrganisasi($o->id)) : [],
+            'riwayat'       => $w->riwayat() ? array_map(fn (array $r): array => ['waktuTampil' => $this->waktu($r['waktu'])] + $r, $this->kelola->riwayat($o->id)) : [],
+            'bolehPenuh'    => $w->penuh,
+            'bolehData'     => $w->data(),
+            'bolehAnggota'  => $w->anggota(),
+            'bolehRiwayat'  => $w->riwayat(),
+            'peranTerkunci' => array_values(array_filter(array_keys($daftar->peran), static fn (string $p): bool => ! $w->bolehPeran($p))),
+            'pengelolaWebsite' => $w->anggota() || $w->riwayat() ? $this->pengelolaWebsite() : [],
+            'anggotaSaya'   => $saya !== null && $saya['aktif'],
+            'adminTerakhir' => $saya !== null && $saya['aktif'] && $this->kelola->adminTetapTerakhir($o->id, $saya),
+            'logoSiap'      => $w->data() && $this->logo !== null && $this->kelola->logoTersedia(),
             'adminWebsite'  => $this->adminWebsite($request),
             'peranModul'    => $daftar->peranPerModul(),
             'labelPeran'    => KelolaOrganisasi::LABEL_PERAN,
@@ -131,7 +148,15 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         if ($o === null || ! $this->bolehLihat($request, $user, $o)) {
             return new EmptyResponse(404);
         }
-        if (! $this->bolehKelola($request, $user, $o)) {
+        $w     = $this->wewenang($request, $user, $o);
+        $boleh = match ($isi['aksi'] ?? null) {
+            'keluar'                       => true,
+            'ubah', 'logo', 'logo_hapus'   => $w->data(),
+            'undang', 'undangan_batal', 'undangan_ulang', 'peran_modul', 'masa', 'tangguhkan', 'lanjutkan', 'keluarkan' => $w->anggota(),
+            // Mengangkat atau menurunkan Admin Organisasi, dan menonaktifkan organisasi.
+            default                        => $w->penuh,
+        };
+        if (! $boleh) {
             return new EmptyResponse(403);
         }
 
@@ -144,6 +169,15 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
 
                     return $this->alihkan($sesi, $alamat, 'Data organisasi disimpan.');
 
+                case 'logo':
+                case 'logo_hapus':
+                    return $this->alihkan($sesi, $alamat, $this->kirimLogo($request, $user, $o, $isi['aksi'] === 'logo_hapus'));
+
+                case 'keluar':
+                    $this->kelola->keluarkan($o, $user->id, $user->id, $ip);
+
+                    return $this->alihkan($sesi, $this->alamat, "Anda sudah keluar dari {$o->nama}.");
+
                 case 'aktif':
                     if (! $this->adminWebsite($request)) {
                         return new EmptyResponse(403);
@@ -154,32 +188,39 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
                     return $this->alihkan($sesi, $alamat, $aktif ? 'Organisasi diaktifkan.' : 'Organisasi dinonaktifkan. Anggotanya tidak bisa memakainya sampai diaktifkan lagi.');
 
                 case 'undang':
-                    return $this->undang($request, $user, $sesi, $o, $isi);
+                    return $this->undang($request, $user, $sesi, $o, $isi, $w);
 
                 case 'undangan_batal':
+                    $this->wajibUndangan($w, $o, self::teks($isi, 'undangan'));
                     $this->undangan->batalkan($o, self::teks($isi, 'undangan'), $user->id, $ip);
 
                     return $this->alihkan($sesi, $alamat, 'Undangan dibatalkan.');
 
                 case 'undangan_ulang':
+                    $this->wajibUndangan($w, $o, self::teks($isi, 'undangan'));
                     $u = $this->undangan->kirimUlang($o, self::teks($isi, 'undangan'), $user->id, $ip);
 
                     return $this->kabarUndangan($request, $user, $sesi, $o, $u, true);
 
                 case 'peran':
-                    $sasaran = $this->sasaran($isi);
+                    $sasaran = $this->sasaran($isi, $w, $o);
                     $this->kelola->ubahPeran($o, $sasaran->id, self::teks($isi, 'peran'), $user->id, $ip);
 
                     return $this->alihkan($sesi, $alamat, "Peran {$sasaran->nama} diubah.");
 
                 case 'peran_modul':
-                    $sasaran = $this->sasaran($isi);
-                    $this->kelola->aturPeranModul($o, $sasaran->id, self::daftarTeks($isi, 'peran_modul'), $user->id, $ip, self::petaTeks($isi, 'peran_berakhir'));
+                    $sasaran            = $this->sasaran($isi, $w, $o);
+                    [$peran, $berakhir] = $w->susunPeran(
+                        $this->kelola->keanggotaan($o->id, $sasaran->id)['peran_rinci'] ?? [],
+                        self::daftarTeks($isi, 'peran_modul'),
+                        self::petaTeks($isi, 'peran_berakhir'),
+                    );
+                    $this->kelola->aturPeranModul($o, $sasaran->id, $peran, $user->id, $ip, $berakhir);
 
                     return $this->alihkan($sesi, $alamat, "Peran modul {$sasaran->nama} disimpan.");
 
                 case 'masa':
-                    $sasaran  = $this->sasaran($isi);
+                    $sasaran  = $this->sasaran($isi, $w, $o);
                     $berakhir = self::teks($isi, 'berakhir');
                     $this->kelola->aturMasaBerlaku($o, $sasaran->id, $berakhir === '' ? null : $berakhir, $user->id, $ip);
 
@@ -188,19 +229,19 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
                         : "Keanggotaan {$sasaran->nama} berlaku sampai " . Tampil::tanggal($berakhir) . '.');
 
                 case 'tangguhkan':
-                    $sasaran = $this->sasaran($isi);
+                    $sasaran = $this->sasaran($isi, $w, $o);
                     $this->kelola->tangguhkan($o, $sasaran->id, self::teks($isi, 'alasan'), $user->id, $ip);
 
                     return $this->alihkan($sesi, $alamat, "{$sasaran->nama} ditangguhkan. Haknya berhenti sampai diaktifkan lagi; perannya tetap tersimpan.");
 
                 case 'lanjutkan':
-                    $sasaran = $this->sasaran($isi);
+                    $sasaran = $this->sasaran($isi, $w, $o);
                     $this->kelola->lanjutkan($o, $sasaran->id, $user->id, $ip);
 
                     return $this->alihkan($sesi, $alamat, "{$sasaran->nama} diaktifkan lagi.");
 
                 case 'keluarkan':
-                    $sasaran = $this->sasaran($isi);
+                    $sasaran = $this->sasaran($isi, $w, $o);
                     $this->kelola->keluarkan($o, $sasaran->id, $user->id, $ip);
 
                     return $this->alihkan($sesi, $alamat, "{$sasaran->nama} dikeluarkan dari organisasi.");
@@ -214,7 +255,7 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
     }
 
     /** @param array<mixed> $isi */
-    private function undang(ServerRequestInterface $request, User $admin, Sesi $sesi, Organisasi $o, array $isi): ResponseInterface
+    private function undang(ServerRequestInterface $request, User $admin, Sesi $sesi, Organisasi $o, array $isi, Wewenang $w): ResponseInterface
     {
         $email    = DaftarUser::normalkanEmail(self::teks($isi, 'email'));
         $nama     = self::teks($isi, 'nama');
@@ -233,13 +274,18 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
         if (! in_array($peran, KelolaOrganisasi::PERAN, true)) {
             return $galat('Peran tidak dikenal.');
         }
+        try {
+            $w->wajibMemberi($peran, $modul);
+        } catch (GagalOrganisasi $e) {
+            return $galat($e->getMessage());
+        }
 
         $ip      = self::ip($request);
         $sampai  = $berakhir === '' ? null : $berakhir;
         $sasaran = $this->daftarUser->cariEmail($email);
 
         try {
-            if ($sasaran !== null && $sasaran->id === $admin->id) {
+            if ($sasaran !== null && $sasaran->id === $admin->id && $w->penuh) {
                 // Admin website yang belum menjadi anggota: bergabung langsung, tidak perlu menjawab undangannya sendiri.
                 $this->kelola->tambahAnggota($o, $admin->id, $peran, $admin->id, $ip, $sampai, $modul);
 
@@ -349,17 +395,79 @@ final class OrganisasiDetailHandler extends HandlerOrganisasi
     }
 
     /**
-     * Anggota sasaran dari isian 'user' (kode akun).
+     * Anggota sasaran dari isian 'user' (kode akun), yang memang boleh diubah user ini.
      *
      * @param array<mixed> $isi
      * @throws GagalOrganisasi
      */
-    private function sasaran(array $isi): User
+    private function sasaran(array $isi, Wewenang $w, Organisasi $o): User
     {
         $kode = self::teks($isi, 'user');
-        $user = DaftarUser::kodeSah($kode) ? $this->daftarUser->cariKode($kode) : null;
+        $user = (DaftarUser::kodeSah($kode) ? $this->daftarUser->cariKode($kode) : null) ?? throw new GagalOrganisasi('User tidak ditemukan.');
+        $w->wajibSentuh($user->id, $this->kelola->keanggotaan($o->id, $user->id)['peran'] ?? KelolaOrganisasi::PERAN_ANGGOTA);
 
-        return $user ?? throw new GagalOrganisasi('User tidak ditemukan.');
+        return $user;
+    }
+
+    /**
+     * Undangan yang boleh dibatalkan atau dikirim ulang user ini: yang tidak menawarkan hak di luar wewenangnya.
+     *
+     * @param array<string, mixed> $u
+     */
+    private static function bolehUndangan(Wewenang $w, array $u): bool
+    {
+        return $w->penuh || ($u['peran'] !== KelolaOrganisasi::PERAN_ADMIN && $w->bolehSemuaPeran($u['peran_modul']));
+    }
+
+    /** @throws GagalOrganisasi */
+    private function wajibUndangan(Wewenang $w, Organisasi $o, string $kode): void
+    {
+        foreach ($w->penuh ? [] : $this->undangan->untukOrganisasi($o->id) as $u) {
+            if ($u['kode'] === $kode && ! self::bolehUndangan($w, $u)) {
+                throw new GagalOrganisasi('Undangan ini menawarkan hak yang tidak Anda miliki, jadi hanya bisa diurus Admin Organisasi.');
+            }
+        }
+    }
+
+    /**
+     * Memasang, mengganti, atau menghapus logo. File lama dihapus sesudah databasenya berubah.
+     *
+     * @throws GagalOrganisasi
+     */
+    private function kirimLogo(ServerRequestInterface $request, User $user, Organisasi $o, bool $hapus): string
+    {
+        if ($this->logo === null) {
+            throw new GagalOrganisasi('Server ini belum bisa mengolah gambar.');
+        }
+        if (! $this->kelola->logoTersedia()) {
+            throw new GagalOrganisasi(KelolaOrganisasi::PESAN_LOGO_PASANG);
+        }
+        $ip = self::ip($request);
+        if ($hapus) {
+            $this->logo->hapus($this->kelola->aturLogo($o, null, $user->id, $ip));
+
+            return 'Logo dihapus.';
+        }
+        $file = $request->getUploadedFiles()['logo'] ?? null;
+        if (! $file instanceof UploadedFileInterface || $file->getError() !== UPLOAD_ERR_OK) {
+            throw new GagalOrganisasi($file instanceof UploadedFileInterface && in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+                ? 'Gambar terlalu besar.' : 'Pilih gambar dulu.');
+        }
+        $sementara = (string) tempnam(sys_get_temp_dir(), 'logo');
+        try {
+            $file->moveTo($sementara);
+            $kode = $this->logo->simpan($sementara);
+        } finally {
+            @unlink($sementara);
+        }
+        try {
+            $this->logo->hapus($this->kelola->aturLogo($o, $kode, $user->id, $ip));
+        } catch (\Throwable $e) {
+            $this->logo->hapus($kode);
+            throw $e;
+        }
+
+        return 'Logo disimpan.';
     }
 
     /**
