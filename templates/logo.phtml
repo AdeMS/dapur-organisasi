@@ -1,0 +1,18 @@
+<?php
+/**
+ * Logo organisasi, atau inisialnya bila belum ada logo. Latarnya selalu putih agar logo transparan berwarna gelap tetap
+ * terbaca di mode gelap.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var string $alamat  alamat halaman daftar organisasi
+ * @var string $ukuran  mis. '2.5rem'
+ */
+$o      = $this->organisasi;
+$ukuran = $this->escapeHtmlAttr($this->ukuran ?? '2.5rem');
+$kotak  = "width: {$ukuran}; height: {$ukuran}; border-radius: .5rem;";
+?>
+<?php if ($o->logo !== null) : ?>
+<img class="border flex-shrink-0 bg-white" style="<?= $kotak ?> object-fit: contain; padding: 2px" src="<?= $this->escapeHtmlAttr($this->alamat . '/logo/' . $o->logo) ?>" alt="">
+<?php else : $huruf = $o->hurufLogo(); ?>
+<span class="d-inline-flex align-items-center justify-content-center flex-shrink-0 border fw-bold text-body-secondary bg-body-tertiary" style="<?= $kotak ?> font-size: calc(<?= $ukuran ?> * <?= ['1' => '.45', '2' => '.4', '3' => '.31'][(string) mb_strlen($huruf)] ?? '.4' ?>); line-height: 1" aria-hidden="true"><?= $huruf !== '' ? $this->escapeHtml($huruf) : '<i class="bi bi-buildings"></i>' ?></span>
+<?php endif ?>
