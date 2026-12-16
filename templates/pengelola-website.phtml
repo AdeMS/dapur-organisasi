@@ -1,0 +1,14 @@
+<?php
+/**
+ * Keterangan Admin Website dan Admin Super yang juga bisa mengelola organisasi: mereka tidak ada di daftar anggota.
+ *
+ * @var list<array{nama: string, label: string}> $pengelola
+ */
+?>
+<?php if ($this->pengelola !== []) : ?>
+<div class="card-footer small text-body-secondary">
+    <i class="bi bi-info-circle me-1"></i>Juga bisa mengelola organisasi ini:
+    <?= implode(', ', array_map(fn (array $p): string => '<b class="fw-semibold">' . $this->escapeHtml($p['nama']) . '</b> (' . $this->escapeHtml($p['label']) . ')', $this->pengelola)) ?>.
+    Kuasa mereka berasal dari website, bukan dari keanggotaan, jadi bisa saja tidak ada di daftar anggota.
+</div>
+<?php endif ?>
