@@ -4,11 +4,19 @@ declare(strict_types=1);
 
 namespace AdeMS\Dapur\Organisasi\Handler;
 
+use AdeMS\Dapur\Organisasi\Izin;
+use AdeMS\Dapur\Organisasi\KelolaHubungan;
 use AdeMS\Dapur\Organisasi\KelolaOrganisasi;
+use AdeMS\Dapur\Organisasi\KelolaUndangan;
+use AdeMS\Dapur\Organisasi\Organisasi;
+use AdeMS\Dapur\Organisasi\OrganisasiAktif;
 use AdeMS\Dapur\Organisasi\PetaAkses;
 use AdeMS\Dapur\Organisasi\Tampil;
+use AdeMS\Dapur\User\DaftarUser;
+use AdeMS\Dapur\User\PenyajiHalaman;
 use AdeMS\Dapur\User\Sesi;
 use AdeMS\Dapur\User\User;
+use DateTimeZone;
 use Laminas\Diactoros\Response\EmptyResponse;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -25,6 +33,21 @@ use Psr\Http\Message\ServerRequestInterface;
 final class AksesHandler extends HandlerOrganisasi
 {
     public const TEMPLATE = 'organisasi::akses';
+
+    public function __construct(
+        KelolaOrganisasi $kelola,
+        Izin $izin,
+        OrganisasiAktif $aktif,
+        PenyajiHalaman $penyaji,
+        string $lingkup,
+        string $alamat,
+        DateTimeZone $zona,
+        DaftarUser $daftarUser,
+        KelolaUndangan $undangan,
+        private readonly ?KelolaHubungan $hubungan = null,
+    ) {
+        parent::__construct($kelola, $izin, $aktif, $penyaji, $lingkup, $alamat, $zona, $daftarUser, $undangan);
+    }
 
     protected function tampil(ServerRequestInterface $request, User $user, Sesi $sesi, array $pesan): ResponseInterface
     {
@@ -61,6 +84,8 @@ final class AksesHandler extends HandlerOrganisasi
             'labelIzin'    => $daftar->labelIzin,
             'labelPeran'   => KelolaOrganisasi::LABEL_PERAN,
             'tampilan'     => 'tabel',
+            'organisasiLain' => $this->organisasiLain($o),
+            'alamatHubungan' => $this->wewenang($request, $user, $o)->hubungan() ? $this->alamatHubungan($o) : null,
             'satuAnggota'  => null,
             'satuIzin'     => null,
         ];
@@ -116,6 +141,29 @@ final class AksesHandler extends HandlerOrganisasi
         }
 
         return $this->penyaji->halaman(self::TEMPLATE, $request, $data);
+    }
+
+    /**
+     * Organisasi lain yang sekarang bisa melihat data organisasi ini, atau null bila tidak ada modul yang memakainya.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private function organisasiLain(Organisasi $o): ?array
+    {
+        if ($this->hubungan === null || ! $this->hubungan->dipakai() || ! $this->hubungan->tersedia()) {
+            return null;
+        }
+        $d = $this->hubungan->daftar;
+
+        return array_map(fn (array $h): array => [
+            'nama'     => $h['penerima']->nama,
+            'jenis'    => $d->labelJenis($h['modul'], $h['jenis']),
+            'tingkat'  => $d->labelTingkat($h['modul'], $h['tingkat']),
+            'cakupan'  => $h['cakupan'],
+            'berakhir' => $h['berakhir'] !== null ? Tampil::tanggal($h['berakhir']) : null,
+            'pemakai'  => $h['pemakai'],
+            'dipakai'  => $h['terakhir_dipakai'] !== null ? Tampil::tanggal(Tampil::hari($h['terakhir_dipakai'], $this->zona)) : null,
+        ], array_values(array_filter($this->hubungan->diberikan($o), static fn (array $h): bool => $h['berlaku'])));
     }
 
     protected function kirim(ServerRequestInterface $request, User $user, Sesi $sesi, array $isi): ResponseInterface
