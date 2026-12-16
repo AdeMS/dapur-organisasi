@@ -29,6 +29,7 @@
  * @var string $alamatDetail
  * @var string $alamatAkses
  * @var string $alamatPeran         halaman peran bawaan dan peran buatan
+ * @var string|null $alamatHubungan  halaman akses antar organisasi (null bila tidak dipakai atau tidak boleh)
  * @var string|null $kodeAktif
  * @var string $formEmail
  * @var string $formNama
@@ -106,6 +107,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
             <div class="d-flex align-items-center gap-2 flex-wrap">
 <?php if ($penuh) : ?>
             <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatPeran) ?>"><i class="bi bi-person-badge me-1"></i>Peran</a>
+<?php endif ?>
+<?php if (($this->alamatHubungan ?? null) !== null) : ?>
+            <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatHubungan) ?>"><i class="bi bi-link-45deg me-1"></i>Hubungan</a>
 <?php endif ?>
 <?php if ($this->bolehRiwayat) : ?>
             <a class="btn btn-sm btn-outline-secondary" href="<?= $this->escapeHtmlAttr($this->alamatAkses) ?>"><i class="bi bi-shield-check me-1"></i>Siapa boleh apa</a>
