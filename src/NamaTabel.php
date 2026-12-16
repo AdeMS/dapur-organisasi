@@ -15,6 +15,9 @@ final class NamaTabel
     public readonly string $peranBuatan;
     public readonly string $peranIzin;
     public readonly string $undangan;
+    /** Akses yang diberikan satu organisasi ke organisasi lain, dan orang di pihak penerima yang boleh memakainya. */
+    public readonly string $hubungan;
+    public readonly string $hubunganAnggota;
     /** Tabel akun dari adems/dapur-user, beserta akses per website dan email-emailnya. */
     public readonly string $user;
     public readonly string $userAkses;
@@ -30,6 +33,8 @@ final class NamaTabel
         $this->peranIzin  = $awalan . 'organisasi_peran_izin';
         $this->riwayat    = $awalan . 'organisasi_riwayat';
         $this->undangan   = $awalan . 'organisasi_undangan';
+        $this->hubungan   = $awalan . 'organisasi_hubungan';
+        $this->hubunganAnggota = $awalan . 'organisasi_hubungan_anggota';
         $this->user       = $awalan . 'user';
         $this->userAkses  = $awalan . 'user_akses';
         $this->userEmail  = $awalan . 'user_email';
