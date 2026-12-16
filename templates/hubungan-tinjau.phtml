@@ -1,0 +1,68 @@
+<?php
+/**
+ * Yang akan terjadi bila akses disimpan: siapa, melihat apa, berapa banyak, sampai kapan. Belum ada yang disimpan.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var array<string, mixed>|null $hubungan
+ * @var AdeMS\Dapur\Organisasi\Organisasi $penerima
+ * @var array{label: string, ikon: string, keterangan: string} $jenis
+ * @var array{label: string, keterangan: string} $tingkat
+ * @var string|null $berakhir
+ * @var string $catatan
+ * @var array{ringkas: string, satuan: string, jumlah: list<array{label: string, n: int}>} $cakupan
+ * @var list<array{0: string, 1: string}> $isian
+ * @var int $hariJawab
+ * @var string $alamatHubungan
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+$o     = $this->organisasi;
+$p     = $this->penerima;
+$total = array_sum(array_column($this->cakupan['jumlah'], 'n'));
+$angka = static fn (int $n): string => number_format($n, 0, ',', '.');
+$this->headTitle('Tinjau Akses · ' . $o->nama);
+?>
+<div class="container py-4">
+    <div class="card">
+        <div class="card-body">
+            <h1 class="h4"><i class="bi bi-eye me-2"></i>Tinjau Akses</h1>
+            <p class="text-body-secondary">Belum ada yang disimpan. Periksa dulu apakah organisasinya benar dan datanya tidak terlalu banyak.</p>
+            <div class="d-flex align-items-center gap-3 mb-3">
+                <?= $this->partial('organisasi::logo', ['organisasi' => $p, 'alamat' => $this->alamat, 'ukuran' => '3rem']) ?>
+                <div style="min-width: 0">
+                    <div class="h5 mb-0 text-break"><?= $this->escapeHtml($p->nama) ?></div>
+                    <div class="small text-body-secondary"><?= $p->keteranganNama() !== '' ? $this->escapeHtml($p->keteranganNama()) . ' · ' : '' ?>sebagai <?= $this->escapeHtml($this->jenis['label']) ?></div>
+                </div>
+            </div>
+            <dl class="row mb-0">
+                <dt class="col-sm-3">Bisa melihat</dt>
+                <dd class="col-sm-9"><b><?= $angka($total) ?> <?= $this->escapeHtml($this->cakupan['satuan']) ?></b> milik <?= $this->escapeHtml($o->nama) ?> saat ini
+<?php if ($this->cakupan['jumlah'] !== []) : ?>
+                    <div class="small text-body-secondary"><?= $this->escapeHtml(implode(', ', array_map(static fn (array $j): string => $angka($j['n']) . ' ' . $j['label'], $this->cakupan['jumlah']))) ?></div>
+<?php endif ?>
+                </dd>
+                <dt class="col-sm-3">Cakupan</dt>
+                <dd class="col-sm-9"><?= $this->escapeHtml($this->cakupan['ringkas']) ?>. Data baru yang termasuk cakupan ikut terlihat.</dd>
+                <dt class="col-sm-3">Yang terlihat</dt>
+                <dd class="col-sm-9"><?= $this->escapeHtml($this->tingkat['label']) ?>: <?= $this->escapeHtml(lcfirst($this->tingkat['keterangan'])) ?></dd>
+                <dt class="col-sm-3">Berlaku sampai</dt>
+                <dd class="col-sm-9"><?= $this->berakhir !== null ? $this->escapeHtml($this->berakhir) : '<b>Tanpa batas waktu</b>' ?></dd>
+<?php if ($this->catatan !== '') : ?>
+                <dt class="col-sm-3">Catatan</dt>
+                <dd class="col-sm-9 text-break"><?= $this->escapeHtml($this->catatan) ?></dd>
+<?php endif ?>
+            </dl>
+            <div class="alert alert-info small mb-0 mt-2"><?= $this->hubungan === null
+                ? "Datanya baru terbuka sesudah mereka menerima, dalam {$this->hariJawab} hari. Akses bisa dicabut kapan saja, tetapi yang sudah mereka lihat atau salin tidak bisa ditarik kembali."
+                : 'Perubahan langsung berlaku. Yang sudah mereka lihat atau salin tidak bisa ditarik kembali.' ?></div>
+        </div>
+        <form method="post" action="<?= $this->escapeHtmlAttr($this->alamatHubungan) ?>" class="card-footer d-flex justify-content-end gap-2">
+            <input type="hidden" name="<?= $this->escapeHtmlAttr($this->fieldCsrf) ?>" value="<?= $this->escapeHtmlAttr($this->tokenCsrf) ?>">
+<?php foreach ($this->isian as [$nama, $nilai]) : ?>
+            <input type="hidden" name="<?= $this->escapeHtmlAttr($nama) ?>" value="<?= $this->escapeHtmlAttr($nilai) ?>">
+<?php endforeach ?>
+            <button class="btn btn-secondary" name="aksi" value="isi">Kembali</button>
+            <button class="btn btn-success fw-semibold" name="aksi" value="simpan"><?= $this->hubungan === null ? 'Tawarkan akses' : 'Simpan' ?></button>
+        </form>
+    </div>
+</div>
