@@ -1,0 +1,121 @@
+<?php
+/**
+ * Form memberi akses ke organisasi lain, atau mengubahnya (HubunganHandler). Dikirim ke halaman tinjau dulu.
+ *
+ * @var AdeMS\Dapur\Organisasi\Organisasi $organisasi
+ * @var array<string, mixed>|null $hubungan  hubungan yang diubah; null = akses baru
+ * @var string $namaModul
+ * @var array<string, mixed> $modul          pendaftaran modul (DaftarHubungan)
+ * @var array{penerima: string, jenis: string, tingkat: string, berakhir: string, tanpa_batas: bool, catatan: string} $form
+ * @var array{templat: string, data: array<string, mixed>} $cakupan
+ * @var string $hariIni
+ * @var string $alamatHubungan
+ * @var string|null $galat
+ * @var string $tokenCsrf
+ * @var string $fieldCsrf
+ */
+use AdeMS\Dapur\Organisasi\KelolaHubungan;
+
+$o = $this->organisasi;
+$h = $this->hubungan;
+$f = $this->form;
+$m = $this->modul;
+$judul = $h === null ? 'Beri Akses' : 'Ubah Akses';
+$this->headTitle($judul . ' · ' . $o->nama);
+$aksi = $this->escapeHtmlAttr($this->alamatHubungan);
+?>
+<style>
+    .hub-pilihan { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .75rem; }
+    .hub-pilihan label { display: flex; gap: .75rem; align-items: flex-start; border: 1px solid var(--bs-border-color); border-radius: .5rem; padding: .75rem; cursor: pointer; height: 100%; }
+    .hub-pilihan input:checked + label { border-color: var(--bs-link-color); box-shadow: 0 0 0 1px var(--bs-link-color); }
+    .hub-pilihan input:focus-visible + label { outline: 2px solid var(--bs-link-color); outline-offset: 2px; }
+    .hub-pilihan input:disabled + label { opacity: .5; cursor: default; }
+    .hub-pilihan .hub-ikon { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .5rem; background: rgba(var(--bs-link-color-rgb), .12); color: var(--bs-link-color); font-size: 1.35rem; }
+</style>
+<div class="container py-4">
+    <nav aria-label="breadcrumb" class="mb-2"><a class="small link-secondary" href="<?= $aksi ?>"><i class="bi bi-arrow-left me-1"></i>Hubungan</a></nav>
+    <div class="card mb-4">
+        <div class="card-body py-3">
+            <h1 class="h4 mb-0"><i class="bi bi-link-45deg me-2"></i><?= $judul ?></h1>
+            <div class="small text-body-secondary"><?= $h === null
+                ? 'Organisasi lain bisa melihat sebagian data ' . $this->escapeHtml($o->nama) . ', tanpa bisa mengubahnya.'
+                : $this->escapeHtml($h['penerima']->nama) . ' · sebagai ' . $this->escapeHtml($m['jenis'][$h['jenis']]['label'] ?? $h['jenis']) ?></div>
+        </div>
+    </div>
+<?= $this->partial('organisasi::pesan', ['pesan' => null, 'galat' => $this->galat]) ?>
+    <form method="post" action="<?= $aksi ?>" class="card" id="hubForm" autocomplete="off">
+        <input type="hidden" name="<?= $this->escapeHtmlAttr($this->fieldCsrf) ?>" value="<?= $this->escapeHtmlAttr($this->tokenCsrf) ?>">
+        <input type="hidden" name="aksi" value="tinjau"><input type="hidden" name="modul" value="<?= $this->escapeHtmlAttr($this->namaModul) ?>">
+        <input type="hidden" name="kode" value="<?= $this->escapeHtmlAttr($h['kode'] ?? '') ?>">
+        <div class="card-body">
+<?php if ($h === null) : ?>
+            <div class="mb-4">
+                <label class="form-label" for="hubPenerima">Organisasi yang diberi akses</label>
+                <input class="form-control" id="hubPenerima" name="penerima" required maxlength="150" value="<?= $this->escapeHtmlAttr($f['penerima']) ?>" placeholder="Nama lengkap atau inisialnya">
+                <div class="form-text">Tulis persis seperti yang terdaftar di website ini. Tanyakan kepada mereka bila ragu.</div>
+            </div>
+            <fieldset class="mb-4">
+                <legend class="form-label fs-6">Sebagai</legend>
+                <div class="hub-pilihan">
+<?php foreach ($m['jenis'] as $nama => $j) : $id = 'hubJenis-' . $nama; ?>
+                    <div>
+                        <input class="visually-hidden" type="radio" name="jenis" id="<?= $this->escapeHtmlAttr($id) ?>" value="<?= $this->escapeHtmlAttr($nama) ?>" data-tingkat="<?= $this->escapeHtmlAttr(implode(' ', $j['tingkat'])) ?>"<?= $nama === $f['jenis'] ? ' checked' : '' ?>>
+                        <label for="<?= $this->escapeHtmlAttr($id) ?>"><span class="hub-ikon"><i class="bi bi-<?= $this->escapeHtmlAttr($j['ikon']) ?>" aria-hidden="true"></i></span><span><span class="fw-semibold d-block"><?= $this->escapeHtml($j['label']) ?></span><span class="small text-body-secondary"><?= $this->escapeHtml($j['keterangan']) ?></span></span></label>
+                    </div>
+<?php endforeach ?>
+                </div>
+            </fieldset>
+<?php endif ?>
+            <fieldset class="mb-4">
+                <legend class="form-label fs-6">Yang terlihat</legend>
+                <div class="hub-pilihan">
+<?php
+$boleh   = $m['jenis'][$f['jenis']]['tingkat'];
+$tingkat = in_array($f['tingkat'], $boleh, true) ? $f['tingkat'] : $boleh[0];
+foreach ($m['tingkat'] as $nama => $t) : $id = 'hubTingkat-' . $nama; ?>
+                    <div>
+                        <input class="visually-hidden" type="radio" name="tingkat" id="<?= $this->escapeHtmlAttr($id) ?>" value="<?= $this->escapeHtmlAttr($nama) ?>"<?= $nama === $tingkat ? ' checked' : '' ?><?= in_array($nama, $boleh, true) ? '' : ' disabled' ?>>
+                        <label for="<?= $this->escapeHtmlAttr($id) ?>"><span><span class="fw-semibold d-block"><?= $this->escapeHtml($t['label']) ?></span><span class="small text-body-secondary"><?= $this->escapeHtml($t['keterangan']) ?></span></span></label>
+                    </div>
+<?php endforeach ?>
+                </div>
+            </fieldset>
+            <div class="mb-4"><?= $this->partial($this->cakupan['templat'], $this->cakupan['data']) ?></div>
+            <div class="row g-3">
+                <div class="col-md-5">
+                    <label class="form-label" for="hubBerakhir">Berlaku sampai</label>
+                    <input class="form-control" type="date" id="hubBerakhir" name="berakhir" min="<?= $this->escapeHtmlAttr(min($this->hariIni, $f['berakhir'] !== '' ? $f['berakhir'] : $this->hariIni)) ?>" value="<?= $this->escapeHtmlAttr($f['tanpa_batas'] ? '' : $f['berakhir']) ?>"<?= $f['tanpa_batas'] ? ' disabled' : '' ?>>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="hubTanpa" name="tanpa_batas" value="1"<?= $f['tanpa_batas'] ? ' checked' : '' ?>>
+                        <label class="form-check-label" for="hubTanpa">Tanpa batas waktu</label>
+                    </div>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label" for="hubCatatan">Catatan untuk mereka</label>
+                    <input class="form-control" id="hubCatatan" name="catatan" maxlength="<?= KelolaHubungan::PANJANG_CATATAN_MAKS ?>" value="<?= $this->escapeHtmlAttr($f['catatan']) ?>" placeholder="Boleh kosong, mis. nomor kontrak">
+                </div>
+            </div>
+        </div>
+        <div class="card-footer d-flex justify-content-end gap-2">
+            <a class="btn btn-secondary" href="<?= $aksi ?>">Batal</a>
+            <button class="btn btn-success fw-semibold">Tinjau</button>
+        </div>
+    </form>
+</div>
+<script>
+(() => {
+    const form = document.getElementById('hubForm');
+    // Tingkat yang bisa dipilih mengikuti jenis hubungannya.
+    const tingkat = [...form.querySelectorAll('input[name=tingkat]')];
+    form.querySelectorAll('input[name=jenis]').forEach((j) => j.addEventListener('change', () => {
+        const boleh = j.dataset.tingkat.split(' ');
+        tingkat.forEach((t) => { t.disabled = !boleh.includes(t.value); });
+        tingkat.find((t) => t.value === boleh[0]).checked = true;
+    }));
+    const tanpa = document.getElementById('hubTanpa');
+    const tanggal = document.getElementById('hubBerakhir');
+    const pasang = () => { tanggal.disabled = tanpa.checked; tanggal.required = !tanpa.checked; };
+    tanpa.addEventListener('change', pasang);
+    pasang();
+})();
+</script>
