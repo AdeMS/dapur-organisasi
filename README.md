@@ -166,6 +166,20 @@ modul. Ketuk nama anggota untuk melihat semua izinnya beserta **asalnya** (sebag
 modul yang mana); ketuk judul kolom untuk melihat siapa saja yang memiliki satu izin. Halaman ini hanya menampilkan;
 peran tetap diubah di daftar anggota. Organisasi lain yang bisa melihat data juga tercantum di bawahnya.
 
+Modul boleh menambahkan **batasan** per anggota, yaitu terhadap data mana izinnya berlaku (mis. di Kabel: hanya aset di
+region tertentu). Batasan itu tampil di bawah nama anggota dan di halaman satu anggota. Modul mendaftarkannya begini:
+
+```php
+'organisasi' => [
+    'batasan' => [
+        'kabel' => ['label' => 'Kabel', 'kelas' => BatasanKabel::class], // menerapkan AdeMS\Dapur\Organisasi\BatasanAnggota
+    ],
+],
+```
+
+Kelasnya diambil dari container dan mengembalikan nomor akun => satu kalimat keterangan. dapur-organisasi hanya
+menampilkannya; aturan dan pengaturannya tetap milik modul. Admin Organisasi tidak ditampilkan batasannya.
+
 ### Hubungan antar organisasi
 
 Di **Organisasi > Hubungan**, sebuah organisasi (pemberi) membuka sebagian datanya untuk dilihat organisasi lain
@@ -317,6 +331,11 @@ Dibuat oleh `php dapur pasang` (awalan dari `'database' => ['awalan_tabel']`):
 | `organisasi_riwayat` | perubahan organisasi, anggota, peran, dan undangan: siapa, kapan, apa |
 
 Akun yang dihapus otomatis keluar dari semua organisasinya.
+
+## Memperbarui dari 1.5 ke 1.6
+
+Cukup `composer update "adems/*"` lalu hapus cache konfigurasi semua website. Tidak ada perubahan database. Yang baru:
+batasan dari modul di halaman Siapa boleh apa (lihat di atas).
 
 ## Memperbarui dari 1.4 ke 1.5
 
