@@ -237,6 +237,36 @@ final class MengurusDiriTest extends Basis
         self::assertSame(403, $this->kirim(2, ['aksi' => 'undang', 'email' => 'd@contoh.test', 'peran' => 'anggota'])[0]);
     }
 
+    /** Batasan dari modul (BatasanAnggota) tampil per anggota di "Siapa boleh apa"; Admin Organisasi tidak dibatasi. */
+    public function testBatasanModulDiSiapaBolehApa(): void
+    {
+        $sumber = static fn (array $isi): \Closure => static fn (): \AdeMS\Dapur\Organisasi\BatasanAnggota => new class ($isi) implements \AdeMS\Dapur\Organisasi\BatasanAnggota {
+            public function __construct(private readonly array $isi)
+            {
+            }
+
+            public function untukOrganisasi(\AdeMS\Dapur\Organisasi\Organisasi $organisasi): array
+            {
+                return $this->isi;
+            }
+        };
+        $gagal = static fn (): \AdeMS\Dapur\Organisasi\BatasanAnggota => throw new \RuntimeException('tabel belum ada');
+        $h     = $this->handler(AksesHandler::class, ['batasan' => [
+            'kabel' => ['label' => 'Kabel', 'sumber' => $sumber([1 => 'Hanya region Utara', 3 => 'Hanya aset di region Bandung', 99 => 'bukan anggota', 2 => '  '])],
+            'rusak' => ['label' => 'Rusak', 'sumber' => $gagal],
+            'uang'  => ['label' => 'Uang', 'sumber' => $sumber([3 => 'Hanya buku Kas Kecil'])],
+        ]]);
+        self::assertSame(200, $h->handle($this->permintaan(1))->getStatusCode(), 'modul yang gagal dibaca tidak menjatuhkan halaman');
+        $per = array_column($this->data['susunan'], 'batasan', 'user_id');
+        self::assertSame([], $per[1], 'Admin Organisasi tidak dibatasi walau modul menyebutnya');
+        self::assertSame([], $per[2], 'keterangan kosong diabaikan');
+        self::assertSame([['modul' => 'Kabel', 'teks' => 'Hanya aset di region Bandung'], ['modul' => 'Uang', 'teks' => 'Hanya buku Kas Kecil']], $per[3]);
+
+        // Tanpa modul yang mendaftar, kuncinya tetap ada dan kosong.
+        $this->handler(AksesHandler::class)->handle($this->permintaan(1));
+        self::assertSame([[], [], []], array_column($this->data['susunan'], 'batasan'));
+    }
+
     public function testAnggotaBiasaHanyaMelihatDanBisaKeluar(): void
     {
         $this->handler(OrganisasiDetailHandler::class)->handle($this->permintaan(3));
