@@ -91,7 +91,7 @@ final class PabrikLayanan
                 Konteks::lingkup(),
                 $c->get(PengaturanDashboard::class)->rute(self::JALUR),
             ),
-            AksesHandler::class      => new AksesHandler(...self::dasar($c), ...[$c->get(KelolaHubungan::class)]),
+            AksesHandler::class      => new AksesHandler(...self::dasar($c), ...[$c->get(KelolaHubungan::class), self::batasan($c)]),
             OrganisasiDetailHandler::class => new OrganisasiDetailHandler(
                 ...self::dasar($c),
                 ...[
@@ -113,6 +113,29 @@ final class PabrikLayanan
         $folder = $c->get('config')['organisasi']['folder_logo'] ?? null;
 
         return is_string($folder) && $folder !== '' ? rtrim($folder, '/') : Konteks::folderInti() . '/data/upload/organisasi';
+    }
+
+    /**
+     * Batasan anggota dari modul ('organisasi' => ['batasan' => ...], lihat BatasanAnggota). Kelasnya baru diambil dari
+     * container saat halaman "Siapa boleh apa" dibuka; pendaftaran yang tidak lengkap dilewati.
+     *
+     * @return array<string, array{label: string, sumber: \Closure(): BatasanAnggota}>
+     */
+    public static function batasan(ContainerInterface $c): array
+    {
+        $hasil = [];
+        foreach ((array) ($c->get('config')['organisasi']['batasan'] ?? []) as $nama => $b) {
+            $kelas = is_array($b) ? ($b['kelas'] ?? null) : null;
+            if (! is_string($nama) || ! is_string($kelas) || ! is_a($kelas, BatasanAnggota::class, true)) {
+                continue;
+            }
+            $hasil[$nama] = [
+                'label'  => is_string($b['label'] ?? null) && $b['label'] !== '' ? $b['label'] : ucfirst($nama),
+                'sumber' => static fn (): BatasanAnggota => $c->get($kelas),
+            ];
+        }
+
+        return $hasil;
     }
 
     /** @return list<mixed> argumen bersama handler organisasi */
