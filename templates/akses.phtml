@@ -8,7 +8,8 @@
  * @var string $alamatAkses
  * @var array<string, array{label: string, izin: array<string, string>}> $modul awalan => [label, izin => keterangan]
  * @var string $pilihModul
- * @var list<array<string, mixed>> $susunan    anggota dengan 'izin': izin => daftar asal
+ * @var list<array<string, mixed>> $susunan    anggota dengan 'izin': izin => daftar asal, dan 'batasan': daftar
+ *                                             [modul, teks] dari modul (BatasanAnggota), mis. region di Kabel
  * @var list<array{nama: string, label: string}> $pengelolaWebsite
  * @var list<array<string, mixed>>|null $organisasiLain  organisasi lain yang bisa melihat data (null: tidak dipakai)
  * @var string|null $alamatHubungan
@@ -85,7 +86,16 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
 <?php endif ?>
                 </dd>
                 <dt class="col-sm-3">Izin</dt>
-                <dd class="col-sm-9 mb-0"><?= (int) $a['jumlahIzin'] ?> dari <?= (int) $this->jumlahIzin ?></dd>
+                <dd class="col-sm-9<?= $a['batasan'] === [] ? ' mb-0' : '' ?>"><?= (int) $a['jumlahIzin'] ?> dari <?= (int) $this->jumlahIzin ?></dd>
+<?php if ($a['batasan'] !== []) : ?>
+                <dt class="col-sm-3">Batasan</dt>
+                <dd class="col-sm-9 mb-0">
+<?php foreach ($a['batasan'] as $b) : ?>
+                    <div><i class="bi bi-bounding-box me-1 text-warning-emphasis" aria-hidden="true"></i><b><?= $this->escapeHtml($b['modul']) ?>:</b> <?= $this->escapeHtml($b['teks']) ?></div>
+<?php endforeach ?>
+                    <div class="text-body-secondary">Izinnya hanya berlaku atas data di dalam batasan itu.</div>
+                </dd>
+<?php endif ?>
             </dl>
 <?php if (! $a['berlaku']) : ?>
             <div class="alert alert-warning small mb-0 mt-3">Keanggotaannya sedang tidak berlaku, jadi ia tidak punya izin apa pun sampai <?= $a['status'] === KelolaOrganisasi::STATUS_TANGGUH ? 'diaktifkan lagi' : 'diperpanjang' ?>.</div>
@@ -167,6 +177,9 @@ $kembali = $this->tampilan === 'tabel' ? $this->alamatDetail : $akses . ($this->
                         <th scope="row" class="org-akses-nama fw-normal">
                             <?php if ($a['kode'] !== null) : ?><a class="fw-semibold link-body-emphasis" href="<?= $tautan(['anggota' => $a['kode']]) ?>"><?= $this->escapeHtml($a['nama']) ?></a><?php else : ?><span class="fw-semibold"><?= $this->escapeHtml($a['nama']) ?></span><?php endif ?><?= $lencana($a) ?>
                             <div class="small text-body-secondary"><?= $this->escapeHtml($this->labelPeran[$a['peran']] ?? $a['peran']) ?></div>
+<?php foreach ($a['batasan'] as $b) : ?>
+                            <div class="small text-warning-emphasis" title="Izinnya hanya berlaku atas data di dalam batasan ini"><i class="bi bi-bounding-box me-1" aria-hidden="true"></i><?= $this->escapeHtml($b['modul'] . ': ' . $b['teks']) ?></div>
+<?php endforeach ?>
                         </th>
 <?php foreach ($izinModul as $nama => $keterangan) : $asal = $a['izin'][$nama] ?? null; ?>
                         <td class="org-akses-sel">
