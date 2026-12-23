@@ -45,6 +45,8 @@ final class AksesHandler extends HandlerOrganisasi
         DaftarUser $daftarUser,
         KelolaUndangan $undangan,
         private readonly ?KelolaHubungan $hubungan = null,
+        /** @var array<string, array{label: string, sumber: \Closure(): \AdeMS\Dapur\Organisasi\BatasanAnggota}> batasan dari modul, lihat BatasanAnggota */
+        private readonly array $batasan = [],
     ) {
         parent::__construct($kelola, $izin, $aktif, $penyaji, $lingkup, $alamat, $zona, $daftarUser, $undangan);
     }
@@ -62,10 +64,13 @@ final class AksesHandler extends HandlerOrganisasi
         $daftar  = $this->kelola->daftarIzin($o->id);
         $modul   = $daftar->izinPerModul();
         $kini    = $this->kelola->hariIni();
+        $batasan = $this->batasan($o);
         $susunan = array_map(static fn (array $a): array => $a + [
             'berakhirTampil' => $a['berakhir'] !== null ? Tampil::tanggal($a['berakhir']) : null,
             'labelStatus'    => KelolaOrganisasi::LABEL_STATUS[$a['status']] ?? $a['status'],
             'jumlahIzin'     => count($a['izin']),
+            // Admin Organisasi memiliki semua izin atas semua data, jadi batasan modul tidak berlaku baginya.
+            'batasan'        => $a['peran'] === KelolaOrganisasi::PERAN_ADMIN ? [] : ($batasan[(int) $a['user_id']] ?? []),
         ], PetaAkses::susun($daftar, $this->kelola->anggota($o->id)));
 
         $q      = $request->getQueryParams();
@@ -141,6 +146,30 @@ final class AksesHandler extends HandlerOrganisasi
         }
 
         return $this->penyaji->halaman(self::TEMPLATE, $request, $data);
+    }
+
+    /**
+     * Batasan dari modul per anggota (lihat BatasanAnggota). Modul yang gagal dibaca dilewati dan dicatat, supaya
+     * halaman ini tetap tampil.
+     *
+     * @return array<int, list<array{modul: string, teks: string}>> nomor akun => batasannya
+     */
+    private function batasan(Organisasi $o): array
+    {
+        $hasil = [];
+        foreach ($this->batasan as $nama => $b) {
+            try {
+                foreach (($b['sumber'])()->untukOrganisasi($o) as $userId => $teks) {
+                    if (is_string($teks) && trim($teks) !== '') {
+                        $hasil[(int) $userId][] = ['modul' => $b['label'], 'teks' => trim($teks)];
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log(sprintf('dapur-organisasi: batasan anggota dari "%s" dilewati: %s', $nama, $e->getMessage()));
+            }
+        }
+
+        return $hasil;
     }
 
     /**
