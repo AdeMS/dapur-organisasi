@@ -456,10 +456,9 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                     </div>
                     <div class="form-check">
                         <input class="form-check-input" type="radio" name="masa_pilih" id="orgMasaSampai" value="sampai">
-                        <label class="form-check-label" for="orgMasaSampai">Berlaku sampai tanggal</label>
+                        <label class="form-check-label" for="orgMasaSampai">Berlaku sampai tanggal</label> <button type="button" class="dapur-keterangan" data-bs-content="Sesudah tanggal itu hak anggota berhenti sendiri. Ia tetap terdaftar dan bisa diperpanjang kapan saja." aria-label="Keterangan"><i class="bi bi-info-circle" aria-hidden="true"></i></button>
                     </div>
                     <input class="form-control mt-2" type="date" name="berakhir" id="orgMasaTanggal" min="<?= $this->escapeHtmlAttr($this->hariIni) ?>" aria-label="Berlaku sampai tanggal">
-                    <div class="form-text">Sesudah tanggal itu hak anggota berhenti sendiri. Ia tetap terdaftar dan bisa diperpanjang kapan saja.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
@@ -479,9 +478,8 @@ $berlaku = count(array_filter($this->anggota, static fn (array $a): bool => $a['
                 </div>
                 <div class="modal-body">
                     <p>Hak <b id="orgTangguhNama"></b> di organisasi ini berhenti sampai diaktifkan lagi. Peran dan peran modulnya tetap tersimpan.</p>
-                    <label class="form-label" for="orgTangguhAlasan">Alasan</label>
+                    <label class="form-label" for="orgTangguhAlasan">Alasan <button type="button" class="dapur-keterangan" data-bs-content="Alasan tercatat di riwayat organisasi." aria-label="Keterangan"><i class="bi bi-info-circle" aria-hidden="true"></i></button></label>
                     <input class="form-control" id="orgTangguhAlasan" name="alasan" maxlength="<?= KelolaOrganisasi::PANJANG_ALASAN_MAKS ?>" placeholder="Boleh kosong, mis. cuti">
-                    <div class="form-text">Alasan tercatat di riwayat organisasi.</div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
